@@ -287,6 +287,7 @@ describe("MarketplaceExplorer", () => {
         bid_count: 4,
         current_bid: { amount: "1400.00", currency_code: "NOK" },
         listing_id: listingId(1),
+        reserve_price_exists: true,
         reserve_price_met: true,
       }),
     );
@@ -365,6 +366,51 @@ describe("MarketplaceExplorer", () => {
     });
     expect(report.violations).toEqual([]);
   });
+
+  it.each([
+    ["en-US", "Load market signals", false, "No reserve"],
+    ["en-US", "Load market signals", true, "Reserve not met"],
+    ["en-US", "Load market signals", undefined, "Unknown"],
+    ["en-US", "Load market signals", null, "Unknown"],
+    ["sv-SE", "Ladda marknadssignaler", false, "Inget reservationspris"],
+    ["sv-SE", "Ladda marknadssignaler", null, "Okänt"],
+    ["nb-NO", "Last inn markedssignaler", false, "Ingen reserve"],
+    ["nb-NO", "Last inn markedssignaler", null, "Ukjent"],
+  ])(
+    "shows the reserve for %s via %s with existence %s as %s",
+    async (locale, loadLabel, exists, status) => {
+      const bridge = new FakeBridge();
+      bridge.hostContext.locale = locale;
+      bridge.toolResults.set(
+        "get_listing_bid_summary",
+        result({
+          bid_count: 0,
+          current_bid: null,
+          listing_id: listingId(1),
+          ...(exists !== undefined ? { reserve_price_exists: exists } : {}),
+          reserve_price_met: false,
+        }),
+      );
+      bridge.toolResults.set(
+        "get_public_ratings_summary",
+        result({
+          average_rating: 0,
+          listing_id: listingId(1),
+          positive_percentage: 0,
+          total_ratings: 0,
+        }),
+      );
+      const { root } = renderSearch(detailResult(1), bridge);
+      [...root.querySelectorAll<HTMLButtonElement>("button")]
+        .find((button) => button.textContent === loadLabel)
+        ?.click();
+
+      await vi.waitFor(() => {
+        const facts = [...root.querySelectorAll(".research-facts dd")];
+        expect(facts.map((fact) => fact.textContent)).toContain(status);
+      });
+    },
+  );
 
   it.each(["fixed_price", "in_stock"])(
     "omits auction reserve claims from %s market signals",

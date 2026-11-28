@@ -692,11 +692,12 @@ export class MarketplaceExplorer {
       );
     }
     if (listing.listingType.includes("auction")) {
-      this.#definition(
-        facts,
-        this.#t("reserveStatus"),
-        this.#t(signals.bids.reservePriceMet ? "reserveMet" : "reserveNotMet"),
-      );
+      const { reservePriceExists, reservePriceMet } = signals.bids;
+      let status: TranslationKey = "reserveUnknown";
+      if (reservePriceExists === false) status = "reserveNone";
+      if (reservePriceExists === true)
+        status = reservePriceMet ? "reserveMet" : "reserveNotMet";
+      this.#definition(facts, this.#t("reserveStatus"), this.#t(status));
     }
     this.#definition(
       facts,

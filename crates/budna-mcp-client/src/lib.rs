@@ -23,6 +23,7 @@ use reqwest::{
 use serde::de::DeserializeOwned;
 use thiserror::Error;
 
+pub use account::AccountActionFailureReason;
 pub use account::BIDS_WRITE_SCOPE;
 pub use account::CHAT_ROOMS_READ_SCOPE;
 pub use account::DISPUTE_CASES_WRITE_SCOPE;
@@ -31,6 +32,7 @@ pub use account::DRAFT_AUTHORING_SCOPE;
 pub use account::INVENTORY_WRITE_SCOPE;
 pub use account::LISTING_MANAGEMENT_WRITE_SCOPE;
 pub use account::LIVE_REPORTS_WRITE_SCOPE;
+pub use account::MAX_PRIVATE_MESSAGE_TEXT_BYTES;
 pub use account::PUBLICATION_WRITE_SCOPE;
 pub use account::PublicRoomMessage;
 pub use account::RATINGS_WRITE_SCOPE;
@@ -567,6 +569,7 @@ impl PublicApiClient {
             listing_id: listing.id,
             bid_count: listing.bid_count,
             current_bid: listing.current_bid,
+            reserve_price_exists: listing.reserve_price_exists,
             reserve_price_met: listing.reserve_price_met,
             listing_status: listing.status,
             end_time: listing.end_time,
@@ -1877,6 +1880,7 @@ mod tests {
         assert_eq!(listing.end_time, 1_800_000_000_000);
         assert_eq!(listing.current_bid, None);
         assert_eq!(listing.next_min_bid, None);
+        assert_eq!(listing.reserve_price_exists, None);
         assert_eq!(listing.bid_count, None);
         assert_eq!(
             listing
@@ -2227,10 +2231,34 @@ mod tests {
         assert_eq!(summary.listing_id, listing_id(7));
         assert_eq!(summary.listing_status, "active");
         assert_eq!(summary.bid_count, None);
+        assert_eq!(summary.reserve_price_exists, None);
+        assert!(!summary.reserve_price_met);
         assert_eq!(
             summary.current_bid.map(|money| money.amount).as_deref(),
             Some("120.00")
         );
+    }
+
+    #[tokio::test]
+    async fn public_bid_summary_preserves_reserve_existence_and_met_status() {
+        let server = MockServer::start().await;
+        for (id, exists, met) in [(7, false, false), (8, true, false), (9, true, true)] {
+            let mut fixture = listing_envelope(id, true, "active", Some(2));
+            fixture["data"]["auction"]["reserve"] = json!({ "exists": exists, "met": met });
+            Mock::given(method("GET"))
+                .and(path(format!("/api/v1/listings/{}", listing_id(id))))
+                .respond_with(ResponseTemplate::new(200).set_body_json(fixture))
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            let summary = client(&server)
+                .get_listing_bid_summary(&listing_id(id))
+                .await
+                .unwrap_or_else(|error| panic!("public bid summary should decode: {error}"));
+            assert_eq!(summary.reserve_price_exists, Some(exists));
+            assert_eq!(summary.reserve_price_met, met);
+        }
     }
 
     #[tokio::test]

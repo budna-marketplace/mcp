@@ -93,7 +93,11 @@ fn listing_data(
             "bid_increment": {"amount": "10.00", "currency_code": "NOK"},
             "current_bid": {"amount": "120.00", "currency_code": "NOK"},
             "next_min_bid": {"amount": "137.50", "currency_code": "NOK"},
-            "reserve": {"met": false},
+            "reserve": {
+                "exists": true,
+                "met": false,
+                "price": {"amount": "159.75", "currency_code": "NOK"}
+            },
             "buy_now_price": null,
             "start_time": 1_700_000_000_000_i64,
             "end_time": 4_102_444_800_000_i64,
@@ -1178,6 +1182,25 @@ async fn packaged_binary_serves_the_public_explore_profile_over_stdio() -> Resul
     assert_eq!(
         listing.pointer("/next_min_bid"),
         Some(&json!({"amount": "137.50", "currency_code": "NOK"}))
+    );
+    assert_eq!(listing.pointer("/reserve_price_exists"), Some(&json!(true)));
+    assert_eq!(listing.pointer("/reserve_price_met"), Some(&json!(false)));
+
+    let bid_summary = successful_outputs
+        .get("get_listing_bid_summary")
+        .context("bid summary output should be retained")?;
+    assert_eq!(
+        bid_summary,
+        &json!({
+            "bid_count": 2,
+            "current_bid": {"amount": "120.00", "currency_code": "NOK"},
+            "end_time": 4_102_444_800_000_i64,
+            "listing_id": public_listing_id(7),
+            "listing_status": "active",
+            "reserve_price_exists": true,
+            "reserve_price_met": false,
+            "truncated": false
+        })
     );
 
     let bid_history = successful_outputs
