@@ -39,6 +39,7 @@ export interface ListingAttributes {
 export interface ListingBidSummary {
   bidCount?: number;
   currentBid?: Money;
+  reservePriceExists?: boolean;
   reservePriceMet: boolean;
 }
 
@@ -423,6 +424,10 @@ export function normalizeListingBidSummary(
   return {
     bidCount,
     currentBid,
+    reservePriceExists:
+      typeof root.reserve_price_exists === "boolean"
+        ? root.reserve_price_exists
+        : undefined,
     reservePriceMet: root.reserve_price_met,
   };
 }
