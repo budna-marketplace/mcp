@@ -42,8 +42,10 @@ const MAX_QUESTION_RESULTS: u32 = 50;
 const MAX_SUGGESTION_QUERY_CHARS: usize = 200;
 const MAX_BRAND_NAME_CHARS: usize = 100;
 const MAX_BRAND_SLUG_BYTES: usize = 100;
-const BID_PAGE_SIZE: u32 = 100;
-const MAX_BID_PAGES: u32 = 5;
+/// Number of bids per page in the bounded public bid history scan.
+pub const BID_HISTORY_PAGE_SIZE: u32 = 100;
+/// Maximum number of upstream pages fetched for one public bid history scan.
+pub const MAX_BID_HISTORY_PAGES: u32 = 5;
 const MARKETS: [&str; 2] = ["norwegian", "swedish"];
 
 impl PublicApiClient {
@@ -400,8 +402,9 @@ impl PublicApiClient {
             .await
     }
 
-    /// The listing's auction rounds and the bids of one round, bidders numbered; bids whose
-    /// bidder is `viewer`, a public user ID, are marked as the viewer's own.
+    /// The listing's auction rounds and the bids of one round, read newest first up to
+    /// [`MAX_BID_HISTORY_PAGES`] pages. Bidders are numbered across the full scan. The
+    /// `viewer` is a public user ID used to mark that account's own bids.
     pub async fn get_listing_bid_history(
         &self,
         listing_id: &str,
@@ -436,12 +439,12 @@ impl PublicApiClient {
         let mut bids = Vec::new();
         let mut seen = HashSet::new();
         let mut total = 0;
-        for page in 1..=MAX_BID_PAGES {
+        for page in 1..=MAX_BID_HISTORY_PAGES {
             let url = self.endpoint(OPERATION, &format!("bids/listing/{listing_id}"))?;
             let mut request = self
                 .http
                 .get(url)
-                .query(&[("page", page), ("limit", BID_PAGE_SIZE)]);
+                .query(&[("page", page), ("limit", BID_HISTORY_PAGE_SIZE)]);
             if let Some(round_id) = round_id {
                 request = request.query(&[("auction_id", round_id)]);
             }
@@ -459,7 +462,7 @@ impl PublicApiClient {
                     operation: OPERATION,
                 });
             };
-            let page_size = i64::from(BID_PAGE_SIZE);
+            let page_size = i64::from(BID_HISTORY_PAGE_SIZE);
             let total_pages = if meta.total == 0 {
                 1
             } else {
@@ -469,12 +472,12 @@ impl PublicApiClient {
                 || meta.per_page != page_size
                 || meta.total < 0
                 || meta.total_pages != total_pages
-                || items.len() > BID_PAGE_SIZE as usize
+                || items.len() > BID_HISTORY_PAGE_SIZE as usize
             {
                 return Err(invalid_response(OPERATION));
             }
             total = meta.total;
-            let full_page = items.len() == BID_PAGE_SIZE as usize;
+            let full_page = items.len() == BID_HISTORY_PAGE_SIZE as usize;
             for bid in items {
                 if !bid_is_valid(&bid, &listing, round_id) {
                     return Err(invalid_response(OPERATION));
@@ -489,7 +492,7 @@ impl PublicApiClient {
             }
         }
 
-        let complete = bids.len() as i64 >= total;
+        let complete = bids.len() as i64 == total;
         let (bids, bidder_count) = number_bidders(bids, viewer);
         Ok(ListingBidHistory {
             listing_id: listing.id,

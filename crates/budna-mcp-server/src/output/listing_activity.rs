@@ -1,4 +1,7 @@
-use budna_mcp_client::{ChatMessage, LISTING_ID_PATTERN, ListingBidHistory, ListingQuestions};
+use budna_mcp_client::{
+    BID_HISTORY_PAGE_SIZE, ChatMessage, LISTING_ID_PATTERN, ListingBidHistory, ListingQuestions,
+    MAX_BID_HISTORY_PAGES,
+};
 use rmcp::schemars;
 use serde::Serialize;
 
@@ -8,17 +11,18 @@ use super::{
 };
 
 const MAX_ROUNDS: usize = 100;
-const MAX_BIDS: usize = 100;
 const MAX_QUESTIONS: usize = 50;
 const MAX_PINNED: usize = 20;
 const MAX_MESSAGES: usize = 50;
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct BidHistoryOutput {
+    /// The bid scan is incomplete or output limits shortened fields or the rounds list.
+    /// Use next_page for bids available on another page.
     pub truncated: bool,
     #[schemars(length(min = 44, max = 44), regex(pattern = LISTING_ID_PATTERN))]
     pub listing_id: String,
-    /// Every auction round of the listing.
+    /// Up to 100 auction rounds of the listing.
     #[schemars(length(max = 100))]
     pub rounds: Vec<AuctionRoundOutput>,
     /// The round the bids below belong to; absent means the current round.
@@ -27,10 +31,18 @@ pub struct BidHistoryOutput {
     pub bid_count: i64,
     /// Distinct bidders in the round, once every bid was read.
     pub bidder_count: Option<usize>,
-    /// Every bid of the round was read, so bidder numbers cover the whole round.
+    /// The scan collected the reported number of distinct bids in the round, across all pages.
+    /// Each scan reads at most five upstream pages of 100 bids.
     pub complete: bool,
-    /// Newest first.
-    #[schemars(length(max = 100))]
+    /// The requested page, counting from 1.
+    #[schemars(range(min = 1, max = MAX_BID_HISTORY_PAGES))]
+    pub page: u32,
+    /// Pass as page with the same listing and round to read more bids from the scan.
+    /// Null when there are no more bids available within the scan.
+    #[schemars(range(min = 2, max = MAX_BID_HISTORY_PAGES))]
+    pub next_page: Option<u32>,
+    /// Bids on this page, newest first. An in-range page beyond the available bids is empty.
+    #[schemars(length(max = BID_HISTORY_PAGE_SIZE))]
     pub bids: Vec<BidOutput>,
 }
 
@@ -55,8 +67,8 @@ pub struct AuctionRoundOutput {
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct BidOutput {
-    /// Bidder 1 placed the earliest bid read; a bidder keeps one number on the listing. You marks
-    /// the connected account's own bids.
+    /// Bidder 1 placed the earliest bid read. Numbers are assigned across the scan and
+    /// stay consistent across pages of an unchanged round. You marks the connected account's own bids.
     #[schemars(length(max = 32), regex(pattern = "^(?:You|Bidder [1-9][0-9]*)$"))]
     pub bidder: String,
     pub amount: MoneyOutput,
@@ -66,8 +78,8 @@ pub struct BidOutput {
     pub status: String,
 }
 
-impl From<ListingBidHistory> for BidHistoryOutput {
-    fn from(history: ListingBidHistory) -> Self {
+impl BidHistoryOutput {
+    pub(crate) fn from_page(history: ListingBidHistory, page: u32) -> Self {
         let mut budget = ProjectionBudget::default();
         let rounds = budget
             .objects(history.rounds, MAX_ROUNDS)
@@ -84,8 +96,17 @@ impl From<ListingBidHistory> for BidHistoryOutput {
                 closed_at: round.closed_at,
             })
             .collect();
+        let page_size = BID_HISTORY_PAGE_SIZE as usize;
+        let offset = (page as usize - 1) * page_size;
+        let next_page = (history.bids.len() > offset + page_size).then_some(page + 1);
+        let page_bids = history
+            .bids
+            .into_iter()
+            .skip(offset)
+            .take(page_size)
+            .collect();
         let bids = budget
-            .objects(history.bids, MAX_BIDS)
+            .objects(page_bids, page_size)
             .into_iter()
             .map(|bid| BidOutput {
                 bidder: if bid.own {
@@ -98,16 +119,16 @@ impl From<ListingBidHistory> for BidHistoryOutput {
                 status: budget.text(bid.status, MAX_CODE_BYTES),
             })
             .collect();
-        let truncated = budget.truncated();
-
         Self {
-            truncated,
+            truncated: !history.complete || budget.truncated(),
             listing_id: history.listing_id,
             rounds,
             round_id: history.round_id,
             bid_count: history.bid_count,
             bidder_count: history.complete.then_some(history.bidder_count),
             complete: history.complete,
+            page,
+            next_page,
             bids,
         }
     }
@@ -274,7 +295,7 @@ mod tests {
 
     #[test]
     fn bid_history_labels_bidders_and_marks_the_viewers_own() {
-        let output = BidHistoryOutput::from(history(2, 3));
+        let output = BidHistoryOutput::from_page(history(2, 3), 1);
         let value = serde_json::to_value(&output)
             .unwrap_or_else(|error| panic!("bid history should serialize: {error}"));
         assert_eq!(
@@ -285,6 +306,8 @@ mod tests {
                 "bids",
                 "complete",
                 "listing_id",
+                "next_page",
+                "page",
                 "round_id",
                 "rounds",
                 "truncated",
@@ -326,20 +349,63 @@ mod tests {
         );
         assert_eq!(output.bidder_count, Some(7));
         assert!(!value.to_string().contains("user_"));
+    }
 
-        let incomplete = BidHistoryOutput::from(ListingBidHistory {
-            complete: false,
-            ..history(0, 1)
-        });
-        assert_eq!(incomplete.bidder_count, None);
+    #[test]
+    fn bid_history_distinguishes_page_boundaries_from_scan_and_projection_limits() {
+        let first = BidHistoryOutput::from_page(history(0, 101), 1);
+        assert_eq!(first.page, 1);
+        assert_eq!(first.next_page, Some(2));
+        assert_eq!(first.bids.len(), 100);
+        assert!(first.complete);
+        assert!(!first.truncated);
+
+        let second = BidHistoryOutput::from_page(history(0, 101), 2);
+        assert_eq!(second.page, 2);
+        assert_eq!(second.next_page, None);
+        assert_eq!(second.bids.len(), 1);
+        assert_eq!(second.bids[0].bid_time, first.bids[99].bid_time - 1);
+        assert_eq!(second.bidder_count, first.bidder_count);
+        assert!(second.complete);
+        assert!(!second.truncated);
+
+        let empty = BidHistoryOutput::from_page(history(0, 101), 3);
+        assert_eq!(empty.page, 3);
+        assert_eq!(empty.next_page, None);
+        assert!(empty.bids.is_empty());
+        assert!(empty.complete);
+        assert!(!empty.truncated);
+
+        let scan_limited = |page| {
+            BidHistoryOutput::from_page(
+                ListingBidHistory {
+                    complete: false,
+                    bid_count: 601,
+                    ..history(0, 500)
+                },
+                page,
+            )
+        };
+        let fourth = scan_limited(4);
+        assert_eq!(fourth.next_page, Some(5));
+        assert!(fourth.truncated);
+        let fifth = scan_limited(5);
+        assert_eq!(fifth.bids.len(), 100);
+        assert_eq!(fifth.next_page, None);
+        assert_eq!(fifth.bid_count, 601);
+        assert_eq!(fifth.bidder_count, None);
+        assert!(!fifth.complete);
+        assert!(fifth.truncated);
     }
 
     #[test]
     fn largest_bid_history_is_bounded() {
-        let output = BidHistoryOutput::from(history(150, 500));
+        let output = BidHistoryOutput::from_page(history(150, 500), 1);
         assert!(output.truncated);
+        assert!(output.complete);
+        assert_eq!(output.next_page, Some(2));
         assert_eq!(output.rounds.len(), MAX_ROUNDS);
-        assert_eq!(output.bids.len(), MAX_BIDS);
+        assert_eq!(output.bids.len(), BID_HISTORY_PAGE_SIZE as usize);
         assert_within_mcp_result_budget(&output);
     }
 

@@ -16,8 +16,8 @@ use std::{
 
 use budna_mcp_client::{
     COLLECTION_ID_PATTERN, CategoryListRequest, LISTING_ID_PATTERN, LIVE_STREAM_ID_PATTERN,
-    PUBLIC_USERNAME_PATTERN, SearchListingsRequest, USER_ID_PATTERN, is_collection_id,
-    is_listing_id, is_live_stream_id, is_public_username, is_user_id,
+    MAX_BID_HISTORY_PAGES, PUBLIC_USERNAME_PATTERN, SearchListingsRequest, USER_ID_PATTERN,
+    is_collection_id, is_listing_id, is_live_stream_id, is_public_username, is_user_id,
 };
 use rmcp::schemars;
 use serde::{Deserialize, Deserializer, de::DeserializeOwned};
@@ -1206,15 +1206,25 @@ pub struct BidHistoryParams {
     /// An auction round from the returned rounds. Defaults to the current round.
     #[schemars(range(min = 1))]
     pub round_id: Option<i64>,
+
+    /// One-indexed page of up to 100 bids, newest first. Defaults to 1.
+    #[schemars(range(min = 1, max = MAX_BID_HISTORY_PAGES))]
+    pub page: Option<u32>,
 }
 
 impl BidHistoryParams {
-    pub fn validate(&self) -> Result<(), InputError> {
+    pub fn validate(&self) -> Result<u32, InputError> {
         validate_listing_id(&self.listing_id)?;
         if self.round_id.is_some_and(|round_id| round_id < 1) {
             return Err(InputError::new("round_id must be at least 1"));
         }
-        Ok(())
+        let page = self.page.unwrap_or(1);
+        if !(1..=MAX_BID_HISTORY_PAGES).contains(&page) {
+            return Err(InputError::new(format!(
+                "page must be between 1 and {MAX_BID_HISTORY_PAGES}"
+            )));
+        }
+        Ok(page)
     }
 }
 

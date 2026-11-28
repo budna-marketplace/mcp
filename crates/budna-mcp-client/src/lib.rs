@@ -179,11 +179,12 @@ pub use budna_mcp_core::write_permissions::{
 pub use config::{ClientConfig, ClientConfigError, DEFAULT_REQUEST_TIMEOUT, MAX_REQUEST_TIMEOUT};
 pub use error::{ClientError, RequestFailureKind};
 pub use explore::{
-    AuctionRound, Brand, CategorySuggestion, ChatMessage, ChatReply, Collection, CollectionDetail,
-    CollectionItem, CollectionPage, ListingBidHistory, ListingQuestion, ListingQuestions,
-    ListingSuggestion, LiveRound, LiveSession, LiveShop, LiveStage, LiveStream, LocationCity,
-    LocationRegion, PackagePreset, PublicBid, PublicRating, PublicSeller, RatingStatistics,
-    SearchSuggestions, SellerRatings, ShippingRate, ShippingRates,
+    AuctionRound, BID_HISTORY_PAGE_SIZE, Brand, CategorySuggestion, ChatMessage, ChatReply,
+    Collection, CollectionDetail, CollectionItem, CollectionPage, ListingBidHistory,
+    ListingQuestion, ListingQuestions, ListingSuggestion, LiveRound, LiveSession, LiveShop,
+    LiveStage, LiveStream, LocationCity, LocationRegion, MAX_BID_HISTORY_PAGES, PackagePreset,
+    PublicBid, PublicRating, PublicSeller, RatingStatistics, SearchSuggestions, SellerRatings,
+    ShippingRate, ShippingRates,
 };
 pub use models::{
     AttributeValue, BuyerProtectionConfig, CategoryFilters, CategoryListRequest, CategoryPage,
