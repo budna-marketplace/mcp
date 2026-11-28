@@ -163,6 +163,7 @@ pub struct ListingResponse {
     pub bid_increment: Option<Money>,
     pub current_bid: Option<Money>,
     pub next_min_bid: Option<Money>,
+    pub reserve_price_exists: Option<bool>,
     pub reserve_price_met: bool,
     pub buy_now_price: Option<Money>,
     pub shipping_cost: Option<Money>,
@@ -238,6 +239,7 @@ struct ListingRoundWire {
 
 #[derive(Debug, Deserialize)]
 struct ListingReserveWire {
+    exists: Option<bool>,
     met: bool,
 }
 
@@ -275,6 +277,7 @@ impl TryFrom<ListingWire> for ListingResponse {
             next_min_bid,
             bid_increment,
             bid_count,
+            reserve_price_exists,
             reserve_price_met,
             start_time,
             end_time,
@@ -289,6 +292,7 @@ impl TryFrom<ListingWire> for ListingResponse {
                 }),
                 auction.bid_increment,
                 auction.bid_count,
+                auction.reserve.exists,
                 auction.reserve.met,
                 auction.start_time,
                 auction.end_time,
@@ -296,6 +300,7 @@ impl TryFrom<ListingWire> for ListingResponse {
             ("fixed_price" | "in_stock", None, Some(fixed)) => (
                 fixed.price,
                 fixed.buy_now_price,
+                None,
                 None,
                 None,
                 None,
@@ -322,6 +327,7 @@ impl TryFrom<ListingWire> for ListingResponse {
             bid_increment,
             current_bid,
             next_min_bid,
+            reserve_price_exists,
             reserve_price_met,
             buy_now_price,
             shipping_cost: wire.shipping.custom_price,
@@ -600,6 +606,7 @@ pub struct ListingBidSummary {
     pub listing_id: String,
     pub bid_count: Option<i64>,
     pub current_bid: Option<Money>,
+    pub reserve_price_exists: Option<bool>,
     pub reserve_price_met: bool,
     pub listing_status: String,
     pub end_time: i64,

@@ -16,6 +16,7 @@ import {
   comparisonPayload,
   displayedPrice,
   hasPaidPlacement,
+  listingDeadline,
   MAX_SELECTED_LISTINGS,
   MAX_VISIBLE_LISTINGS,
   mergeListings,
@@ -443,9 +444,12 @@ export class MarketplaceExplorer {
         node("span", "fact", this.#t(listing.hasBids ? "hasBids" : "noBids")),
       );
     }
-    facts.append(
-      node("span", "fact", `${this.#t("ends")} ${this.#date(listing.endTime)}`),
-    );
+    const deadline = listingDeadline(listing);
+    if (deadline !== undefined) {
+      facts.append(
+        node("span", "fact", `${this.#t("ends")} ${this.#date(deadline)}`),
+      );
+    }
 
     const controls = node("div", "card-controls");
     const selectLabel = node("label", "select-label");
@@ -468,7 +472,9 @@ export class MarketplaceExplorer {
     open.disabled = !this.#supportsOpenLinks();
     controls.append(open);
 
-    body.append(title, priceGroup, badges, facts, controls);
+    body.append(title, priceGroup, badges);
+    if (facts.childElementCount > 0) body.append(facts);
+    body.append(controls);
     article.append(body);
     return article;
   }
@@ -508,7 +514,9 @@ export class MarketplaceExplorer {
     if (shipping) this.#definition(facts, this.#t("shipping"), shipping);
     if (listing.allowPickup)
       this.#definition(facts, this.#t("pickup"), this.#t("available"));
-    this.#definition(facts, this.#t("ends"), this.#date(listing.endTime));
+    const deadline = listingDeadline(listing);
+    if (deadline !== undefined)
+      this.#definition(facts, this.#t("ends"), this.#date(deadline));
     if (listing.location) {
       this.#definition(
         facts,
@@ -690,11 +698,12 @@ export class MarketplaceExplorer {
       );
     }
     if (listing.listingType.includes("auction")) {
-      this.#definition(
-        facts,
-        this.#t("reserveStatus"),
-        this.#t(signals.bids.reservePriceMet ? "reserveMet" : "reserveNotMet"),
-      );
+      const { reservePriceExists, reservePriceMet } = signals.bids;
+      let status: TranslationKey = "reserveUnknown";
+      if (reservePriceExists === false) status = "reserveNone";
+      if (reservePriceExists === true)
+        status = reservePriceMet ? "reserveMet" : "reserveNotMet";
+      this.#definition(facts, this.#t("reserveStatus"), this.#t(status));
     }
     this.#definition(
       facts,

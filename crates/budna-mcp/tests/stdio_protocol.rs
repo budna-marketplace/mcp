@@ -93,11 +93,15 @@ fn listing_data(
             "bid_increment": {"amount": "10.00", "currency_code": "NOK"},
             "current_bid": {"amount": "120.00", "currency_code": "NOK"},
             "next_min_bid": {"amount": "137.50", "currency_code": "NOK"},
-            "reserve": {"met": false},
+            "reserve": {
+                "exists": true,
+                "met": false,
+                "price": {"amount": "159.75", "currency_code": "NOK"}
+            },
             "buy_now_price": null,
             "start_time": 1_700_000_000_000_i64,
             "end_time": 4_102_444_800_000_i64,
-            "bid_count": 2
+            "bid_count": 102
         },
         "fixed_price": null,
         "quantity": 1,
@@ -263,7 +267,7 @@ async fn mount_public_tool_mocks(api: &MockServer) {
         .and(header("x-budna-contract", "external-ids-v1"))
         .and(path(format!("/api/v1/listings/{}", public_listing_id(7))))
         .respond_with(ResponseTemplate::new(200).set_body_json(listing_envelope(7)))
-        .expect(6)
+        .expect(7)
         .mount(api)
         .await;
 
@@ -458,17 +462,23 @@ async fn mount_public_tool_mocks(api: &MockServer) {
                 "outcome": null,
                 "start_time": 1_700_000_000_000_i64,
                 "end_time": 1_800_000_000_000_i64,
-                "bid_count": 2,
+                "bid_count": 102,
                 "highest_amount": {"amount": "120.00", "currency_code": "NOK"},
                 "closed_at": null,
                 "server_only_marker": PRIVATE_SENTINEL
             }]
         })))
-        .expect(1)
+        .expect(2)
         .mount(api)
         .await;
 
-    let bid = |id: i64, bidder: i64, amount: &str, bid_time: i64| {
+    let bid = |id: i64| {
+        let (bidder, amount) = if id % 2 == 0 {
+            (77, "120.00")
+        } else {
+            (55, "110.00")
+        };
+        let bid_time = 1_700_000_000_000_i64 + id * 100_000;
         json!({
             "id": id,
             "listing_id": public_listing_id(7),
@@ -481,32 +491,31 @@ async fn mount_public_tool_mocks(api: &MockServer) {
             "auction_id": 3
         })
     };
-    Mock::given(method("GET"))
-        .and(header("x-budna-contract", "external-ids-v1"))
-        .and(path(format!(
-            "/api/v1/bids/listing/{}",
-            public_listing_id(7)
-        )))
-        .and(query_param("page", "1"))
-        .and(query_param("limit", "100"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "success": true,
-            "data": [
-                bid(2, 77, "120.00", 1_700_000_200_000),
-                bid(1, 55, "110.00", 1_700_000_100_000)
-            ],
-            "pagination": {
-                "page": 1,
-                "per_page": 100,
-                "total": 2,
-                "total_pages": 1,
-                "has_next": false,
-                "has_previous": false
-            }
-        })))
-        .expect(1)
-        .mount(api)
-        .await;
+    for (page, ids) in [(1, 3..=102), (2, 1..=2)] {
+        Mock::given(method("GET"))
+            .and(header("x-budna-contract", "external-ids-v1"))
+            .and(path(format!(
+                "/api/v1/bids/listing/{}",
+                public_listing_id(7)
+            )))
+            .and(query_param("page", page.to_string()))
+            .and(query_param("limit", "100"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "success": true,
+                "data": ids.rev().map(bid).collect::<Vec<_>>(),
+                "pagination": {
+                    "page": page,
+                    "per_page": 100,
+                    "total": 102,
+                    "total_pages": 2,
+                    "has_next": page == 1,
+                    "has_previous": page == 2
+                }
+            })))
+            .expect(2)
+            .mount(api)
+            .await;
+    }
 
     Mock::given(method("GET"))
         .and(header("x-budna-contract", "external-ids-v1"))
@@ -860,6 +869,16 @@ async fn packaged_binary_serves_the_public_explore_profile_over_stdio() -> Resul
     for tool in &tools {
         let input_schema = serde_json::Value::Object((*tool.input_schema).clone());
         assert_closed_object_schema(tool.name.as_ref(), "input", &input_schema);
+        if tool.name == "get_listing_bid_history" {
+            assert_eq!(
+                input_schema.pointer("/properties/page/minimum"),
+                Some(&json!(1))
+            );
+            assert_eq!(
+                input_schema.pointer("/properties/page/maximum"),
+                Some(&json!(5))
+            );
+        }
         if tool.name == "search_listings" {
             assert_eq!(
                 input_schema.pointer("/properties/custom_filters/maxProperties"),
@@ -1127,7 +1146,7 @@ async fn packaged_binary_serves_the_public_explore_profile_over_stdio() -> Resul
             "get_listing_bid_summary",
             json!({"listing_id": public_listing_id(7)}),
             "/bid_count",
-            json!(2),
+            json!(102),
         ),
         (
             "get_public_ratings_summary",
@@ -1188,6 +1207,25 @@ async fn packaged_binary_serves_the_public_explore_profile_over_stdio() -> Resul
         listing.pointer("/next_min_bid"),
         Some(&json!({"amount": "137.50", "currency_code": "NOK"}))
     );
+    assert_eq!(listing.pointer("/reserve_price_exists"), Some(&json!(true)));
+    assert_eq!(listing.pointer("/reserve_price_met"), Some(&json!(false)));
+
+    let bid_summary = successful_outputs
+        .get("get_listing_bid_summary")
+        .context("bid summary output should be retained")?;
+    assert_eq!(
+        bid_summary,
+        &json!({
+            "bid_count": 102,
+            "current_bid": {"amount": "120.00", "currency_code": "NOK"},
+            "end_time": 4_102_444_800_000_i64,
+            "listing_id": public_listing_id(7),
+            "listing_status": "active",
+            "reserve_price_exists": true,
+            "reserve_price_met": false,
+            "truncated": false
+        })
+    );
 
     let bid_history = successful_outputs
         .get("get_listing_bid_history")
@@ -1200,6 +1238,65 @@ async fn packaged_binary_serves_the_public_explore_profile_over_stdio() -> Resul
         !bid_history.to_string().contains("user_"),
         "bid history must never name a bidder"
     );
+
+    assert_eq!(bid_history.get("page"), Some(&json!(1)));
+    assert_eq!(bid_history.get("next_page"), Some(&json!(2)));
+    assert_eq!(bid_history.get("complete"), Some(&json!(true)));
+    assert_eq!(bid_history.get("truncated"), Some(&json!(false)));
+    assert_eq!(bid_history["bids"].as_array().map(Vec::len), Some(100));
+
+    let history_schema = output_schemas
+        .get("get_listing_bid_history")
+        .context("bid history output schema should be retained")?;
+    let arguments = json!({"listing_id": public_listing_id(7), "page": bid_history["next_page"]})
+        .as_object()
+        .cloned()
+        .context("bid history arguments should be an object")?;
+    let result = tokio::time::timeout(
+        PROTOCOL_TIMEOUT,
+        client.call_tool(
+            CallToolRequestParams::new("get_listing_bid_history").with_arguments(arguments),
+        ),
+    )
+    .await
+    .context("next bid history page tools/call timed out")??;
+    let older = assert_success_contract("get_listing_bid_history", &result, history_schema)?;
+    assert_eq!(older.get("page"), Some(&json!(2)));
+    assert_eq!(older.get("next_page"), Some(&json!(null)));
+    assert_eq!(older.get("bidder_count"), bid_history.get("bidder_count"));
+    assert_eq!(older["bids"].as_array().map(Vec::len), Some(2));
+    assert_eq!(older["bids"][0]["bidder"], bid_history["bids"][0]["bidder"]);
+    assert_eq!(older["bids"][1]["bidder"], bid_history["bids"][1]["bidder"]);
+    assert_eq!(older["bids"][0]["bid_time"], json!(1_700_000_200_000_i64));
+    assert!(!older.to_string().contains("user_"));
+
+    for invalid in [
+        json!({"page": 0}),
+        json!({"page": 6}),
+        json!({"page": "2"}),
+        json!({"limit": 100}),
+    ] {
+        let mut arguments = invalid
+            .as_object()
+            .cloned()
+            .context("test arguments should be an object")?;
+        arguments.insert("listing_id".to_owned(), json!(public_listing_id(7)));
+        let result = tokio::time::timeout(
+            PROTOCOL_TIMEOUT,
+            client.call_tool(
+                CallToolRequestParams::new("get_listing_bid_history").with_arguments(arguments),
+            ),
+        )
+        .await
+        .context("invalid bid history page tools/call timed out")??;
+        assert_tool_error(
+            &result,
+            "get_listing_bid_history",
+            "INVALID_INPUT",
+            Some(400),
+            false,
+        )?;
+    }
 
     let search = successful_outputs
         .get("search_listings")

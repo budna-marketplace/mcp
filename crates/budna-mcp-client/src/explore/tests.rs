@@ -516,6 +516,49 @@ async fn bid_history_pages_through_a_round_and_keeps_each_bid_once() {
 }
 
 #[tokio::test]
+async fn bid_history_stops_after_five_upstream_pages() {
+    let server = MockServer::start().await;
+    mount_public_listing(&server).await;
+    Mock::given(method("GET"))
+        .and(path(format!("/api/v1/listings/{}/auctions", listing_id(7))))
+        .respond_with(ok(json!([])))
+        .mount(&server)
+        .await;
+    let bid_path = format!("/api/v1/bids/listing/{}", listing_id(7));
+    for page in 1..=5 {
+        let newest_id = 601 - (page - 1) * 100;
+        let bids = (newest_id - 99..=newest_id)
+            .rev()
+            .map(|id| bid(id, 1_000 + id % 3, "100", id * 1_000))
+            .collect();
+        Mock::given(method("GET"))
+            .and(path(bid_path.clone()))
+            .and(query_param("page", page.to_string()))
+            .and(query_param("limit", "100"))
+            .respond_with(bid_page(bids, page, 601))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path(bid_path))
+        .and(query_param("page", "6"))
+        .respond_with(bid_page(Vec::new(), 6, 601))
+        .expect(0)
+        .mount(&server)
+        .await;
+
+    let history = client(&server)
+        .get_listing_bid_history(&listing_id(7), None, None)
+        .await
+        .unwrap_or_else(|error| panic!("bounded history should decode: {error}"));
+    assert_eq!(history.bids.len(), 500);
+    assert_eq!(history.bid_count, 601);
+    assert!(!history.complete);
+    assert_eq!(history.bids.last().map(|bid| bid.bidder_number), Some(1));
+}
+
+#[tokio::test]
 async fn bidders_who_bid_at_the_same_moment_keep_the_loaded_order() {
     let server = MockServer::start().await;
     mount_public_listing(&server).await;

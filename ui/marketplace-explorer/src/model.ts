@@ -39,6 +39,7 @@ export interface ListingAttributes {
 export interface ListingBidSummary {
   bidCount?: number;
   currentBid?: Money;
+  reservePriceExists?: boolean;
   reservePriceMet: boolean;
 }
 
@@ -335,6 +336,10 @@ export function displayedPrice(listing: Listing): {
   };
 }
 
+export function listingDeadline(listing: Listing): number | undefined {
+  return listing.listingType === "in_stock" ? undefined : listing.endTime;
+}
+
 export function attributedListingUrl(
   listingUrl: string,
   origins: Readonly<PublicOrigins> = PRODUCTION_PUBLIC_ORIGINS,
@@ -362,7 +367,7 @@ export interface ComparisonListing {
     cost?: Money;
   };
   status: string;
-  end_time: number;
+  end_time?: number;
 }
 
 export interface ComparisonPayload {
@@ -381,36 +386,39 @@ export function comparisonPayload(
     return undefined;
   }
   return {
-    listings: listings.map((listing) => ({
-      condition: listing.condition.slice(0, 100),
-      end_time: listing.endTime,
-      id: listing.id,
-      listing_url: listing.listingUrl,
-      price: displayedPrice(listing).money,
-      ...(listing.searchPlacement?.isBoosted !== undefined
-        ? { is_boosted: listing.searchPlacement.isBoosted }
-        : {}),
-      ...(listing.searchPlacement?.hasSearchPriority !== undefined
-        ? { has_search_priority: listing.searchPlacement.hasSearchPriority }
-        : {}),
-      ...(listing.freeShipping !== undefined ||
-      listing.allowPickup !== undefined ||
-      listing.shippingCost
-        ? {
-            shipping: {
-              ...(listing.freeShipping !== undefined
-                ? { free: listing.freeShipping }
-                : {}),
-              ...(listing.allowPickup !== undefined
-                ? { pickup: listing.allowPickup }
-                : {}),
-              ...(listing.shippingCost ? { cost: listing.shippingCost } : {}),
-            },
-          }
-        : {}),
-      status: listing.status.slice(0, 100),
-      title: (listing.title ?? "Untitled listing").slice(0, 160),
-    })),
+    listings: listings.map((listing) => {
+      const deadline = listingDeadline(listing);
+      return {
+        condition: listing.condition.slice(0, 100),
+        ...(deadline === undefined ? {} : { end_time: deadline }),
+        id: listing.id,
+        listing_url: listing.listingUrl,
+        price: displayedPrice(listing).money,
+        ...(listing.searchPlacement?.isBoosted !== undefined
+          ? { is_boosted: listing.searchPlacement.isBoosted }
+          : {}),
+        ...(listing.searchPlacement?.hasSearchPriority !== undefined
+          ? { has_search_priority: listing.searchPlacement.hasSearchPriority }
+          : {}),
+        ...(listing.freeShipping !== undefined ||
+        listing.allowPickup !== undefined ||
+        listing.shippingCost
+          ? {
+              shipping: {
+                ...(listing.freeShipping !== undefined
+                  ? { free: listing.freeShipping }
+                  : {}),
+                ...(listing.allowPickup !== undefined
+                  ? { pickup: listing.allowPickup }
+                  : {}),
+                ...(listing.shippingCost ? { cost: listing.shippingCost } : {}),
+              },
+            }
+          : {}),
+        status: listing.status.slice(0, 100),
+        title: (listing.title ?? "Untitled listing").slice(0, 160),
+      };
+    }),
     type: "budna_listing_comparison",
     version: "1",
   };
@@ -467,6 +475,10 @@ export function normalizeListingBidSummary(
   return {
     bidCount,
     currentBid,
+    reservePriceExists:
+      typeof root.reserve_price_exists === "boolean"
+        ? root.reserve_price_exists
+        : undefined,
     reservePriceMet: root.reserve_price_met,
   };
 }

@@ -400,11 +400,17 @@ describe("marketplace result normalization", () => {
           bid_count: 0,
           current_bid: null,
           listing_id: listingId(5),
+          reserve_price_exists: false,
           reserve_price_met: false,
         },
         listingId(5),
       ),
-    ).toEqual({ bidCount: 0, currentBid: undefined, reservePriceMet: false });
+    ).toEqual({
+      bidCount: 0,
+      currentBid: undefined,
+      reservePriceExists: false,
+      reservePriceMet: false,
+    });
     expect(
       normalizeListingRatingSummary(
         {

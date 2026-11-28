@@ -264,6 +264,8 @@ pub struct ListingDetailOutput {
     pub current_bid: Option<MoneyOutput>,
     /// The minimum bid quoted by Budna for this active auction at fetch time.
     pub next_min_bid: Option<MoneyOutput>,
+    /// Whether the auction has a reserve. Null when unavailable.
+    pub reserve_price_exists: Option<bool>,
     pub reserve_price_met: bool,
     pub buy_now_price: Option<MoneyOutput>,
     pub shipping_cost: Option<MoneyOutput>,
@@ -354,6 +356,7 @@ impl ListingDetailOutput {
             bid_increment: listing.bid_increment.map(MoneyOutput::from),
             current_bid: listing.current_bid.map(MoneyOutput::from),
             next_min_bid: listing.next_min_bid.map(MoneyOutput::from),
+            reserve_price_exists: listing.reserve_price_exists,
             reserve_price_met: listing.reserve_price_met,
             buy_now_price: listing.buy_now_price.map(MoneyOutput::from),
             shipping_cost: listing.shipping_cost.map(MoneyOutput::from),
@@ -656,6 +659,8 @@ pub struct ListingBidSummaryOutput {
     pub listing_id: String,
     pub bid_count: Option<i64>,
     pub current_bid: Option<MoneyOutput>,
+    /// Whether the auction has a reserve. Null when unavailable.
+    pub reserve_price_exists: Option<bool>,
     pub reserve_price_met: bool,
     #[schemars(length(max = 128))]
     pub listing_status: String,
@@ -672,6 +677,7 @@ impl From<ListingBidSummary> for ListingBidSummaryOutput {
             listing_id: summary.listing_id,
             bid_count: summary.bid_count,
             current_bid: summary.current_bid.map(MoneyOutput::from),
+            reserve_price_exists: summary.reserve_price_exists,
             reserve_price_met: summary.reserve_price_met,
             listing_status,
             end_time: summary.end_time,
@@ -807,6 +813,7 @@ pub(super) mod tests {
             bid_increment: Some(money("10.00")),
             current_bid: Some(money("120.00")),
             next_min_bid: Some(money("137.50")),
+            reserve_price_exists: Some(true),
             reserve_price_met: false,
             buy_now_price: None,
             shipping_cost: Some(money("49.00")),
@@ -1129,6 +1136,7 @@ pub(super) mod tests {
                 "package_weight_grams",
                 "primary_image_url",
                 "quantity",
+                "reserve_price_exists",
                 "reserve_price_met",
                 "seller_id",
                 "seller_name",
@@ -1283,6 +1291,7 @@ pub(super) mod tests {
                 amount: "120.00".to_owned(),
                 currency_code: "NOK".to_owned(),
             }),
+            reserve_price_exists: Some(false),
             reserve_price_met: false,
             listing_status: "active".to_owned(),
             end_time: 1_800_000_000_000,
@@ -1296,6 +1305,7 @@ pub(super) mod tests {
                 "end_time",
                 "listing_id",
                 "listing_status",
+                "reserve_price_exists",
                 "reserve_price_met",
                 "truncated",
             ])

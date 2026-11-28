@@ -119,8 +119,12 @@ async fn private_text_and_reactions_bind_audience_target_and_independent_grants(
             "{name}"
         );
     }
-    let base =
-        json!({"recipient_username":"maja","recipient_user_id":USER_B,"text":"Line one\nLine two"});
+    let at_limit = format!("{}éé", "\"\\\n\t".repeat(2_499));
+    let over_limit = format!("{at_limit}a");
+    assert_eq!(at_limit.len(), 10_000);
+    assert_eq!(over_limit.len(), 10_001);
+    assert!(over_limit.chars().count() < 10_000);
+    let base = json!({"recipient_username":"maja","recipient_user_id":USER_B,"text":at_limit});
     for (name, verb, url, extras, body_extras) in [
         (
             "start_my_conversation",
@@ -151,11 +155,36 @@ async fn private_text_and_reactions_bind_audience_target_and_independent_grants(
             json!({"conversation_id":7,"expected_revision":123}),
         ),
     ] {
+        let tool = tools
+            .iter()
+            .find(|tool| tool["name"] == name)
+            .with_context(|| format!("{name} tool"))?;
+        let text_schema = &tool["inputSchema"]["properties"]["text"];
+        assert_eq!(
+            text_schema["description"],
+            "Private message text of up to 10,000 UTF-8 bytes."
+        );
+        assert_eq!(text_schema["maxLength"], 10_000);
+
         let mut input = base.clone();
         input
             .as_object_mut()
             .context("input")?
             .extend(extras.as_object().context("keys")?.clone());
+        let mut oversized_input = input.clone();
+        oversized_input["text"] = json!(over_limit);
+        let error = post(
+            &client,
+            &endpoint,
+            "writer",
+            write_call(name, oversized_input),
+        )
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+        assert_write_error(&error, name, "INVALID_INPUT")?;
+
         let mut body = base.clone();
         body.as_object_mut()
             .context("body")?

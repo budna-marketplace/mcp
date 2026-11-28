@@ -353,6 +353,7 @@ impl AccountApiClient {
             .ok_or(ClientError::AccountWrite {
                 operation: op,
                 rejection_status: None,
+                retry_after: None,
             })
     }
 }

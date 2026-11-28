@@ -142,11 +142,11 @@ pub struct ListingBidHistory {
     /// Newest first.
     pub bids: Vec<PublicBid>,
     pub bidder_count: usize,
-    /// Every bid of the round was loaded.
+    /// The scan collected the reported number of distinct bids in the round.
     pub complete: bool,
 }
 
-/// A bid without its bidder: only the bidder's number on this listing.
+/// A bid with the bidder represented by a number assigned over the loaded round.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PublicBid {
     pub bidder_number: usize,
