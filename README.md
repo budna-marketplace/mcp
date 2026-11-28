@@ -121,7 +121,7 @@ Public tools work with no account in the local `budna-mcp` binary and at `https:
 
 | Tool | Access | What it does |
 | --- | --- | --- |
-| `search_listings` | Public | Search and filter public marketplace listings |
+| `search_listings` | Public | Search and filter public marketplace listings with paid placement flags when available |
 | `get_listing` | Public | Get one public listing, including Budna's next minimum bid when available for an active auction |
 | `get_listing_attributes` | Public | Get a listing's structured public attributes |
 | `get_listing_related` | Public | Find public listings related to a listing |

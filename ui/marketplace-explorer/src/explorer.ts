@@ -15,6 +15,7 @@ import {
   attributedListingUrl,
   comparisonPayload,
   displayedPrice,
+  hasPaidPlacement,
   MAX_SELECTED_LISTINGS,
   MAX_VISIBLE_LISTINGS,
   mergeListings,
@@ -412,6 +413,11 @@ export class MarketplaceExplorer {
     );
 
     const badges = node("div", "badges");
+    if (hasPaidPlacement(listing)) {
+      badges.append(
+        node("span", "badge badge-paid-placement", this.#t("paidPlacement")),
+      );
+    }
     badges.append(
       this.#badge(humanize(listing.status)),
       this.#badge(humanize(listing.condition)),
@@ -1054,8 +1060,11 @@ export class MarketplaceExplorer {
       await this.#bridge.updateModelContext(
         payload as unknown as Record<string, unknown>,
       );
+      const prompt = this.#t("comparePrompt");
       const result = await this.#bridge.sendMessage(
-        "Compare the selected Budna listings and explain the important trade-offs.",
+        listings.some(hasPaidPlacement)
+          ? `${prompt} ${this.#t("comparePaidPlacement")}`
+          : prompt,
       );
       this.#status = result.isError
         ? { kind: "warning", key: "compareUnavailable" }
@@ -1080,9 +1089,18 @@ export class MarketplaceExplorer {
   #refreshSelectedListings(view: ExplorerView): void {
     const listings =
       view.kind === "collection" ? view.listings : [view.listing];
+    const isSearchResult =
+      view.kind === "collection" && view.title === "search";
     for (const listing of listings) {
-      if (this.#selected.has(listing.id))
-        this.#selected.set(listing.id, listing);
+      const previous = this.#selected.get(listing.id);
+      if (previous) {
+        this.#selected.set(
+          listing.id,
+          isSearchResult
+            ? listing
+            : { ...listing, searchPlacement: previous.searchPlacement },
+        );
+      }
     }
   }
 
