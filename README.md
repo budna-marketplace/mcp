@@ -136,7 +136,7 @@ Public tools work with no account in the local `budna-mcp` binary and at `https:
 | `get_public_seller_profile` | Public | Get a seller's public profile by public seller ID or exact lowercase public username |
 | `get_seller_ratings` | Public | Get a seller's rating statistics and the ratings they received, with stars, comment and the rater's public username |
 | `get_listing_bid_summary` | Public | Get a listing's bid count and current price, without bidder identities |
-| `get_listing_bid_history` | Public | Get a listing's auction rounds and bid history, with bidders shown as Bidder 1, Bidder 2 and so on, as in the app. With your account connected and the Bids permission, your own bids show as You |
+| `get_listing_bid_history` | Public | Get a listing's auction rounds and up to 100 bids per page, newest first. Bidders have numbered labels. With your account connected and the Bids permission, your own bids show as You |
 | `get_public_ratings_summary` | Public | Get a listing's aggregate public rating signals |
 | `get_listing_questions` | Public | Read a listing's public questions and chat, with authors by public username |
 | `browse_collections` | Public | Browse collections, a seller's listings under one banner: the live ones or one seller's |
@@ -291,6 +291,21 @@ Public tools work with no account in the local `budna-mcp` binary and at `https:
 In compatible MCP Apps clients you can also browse interactive listing cards and explicitly ask the AI to compare two to four selected listings.
 
 Account actions need a deployment with writes enabled, a supported Budna API and your consent to each write permission. Every write permission is unticked by default, and a new kind of action needs fresh consent. Purchases, delivery confirmation, returns, dispute withdrawal and settlements always wait for your approval in Budna. The default profiles continue to serve reads. [Account access](docs/account-access.md)
+
+### Reading bid history
+
+`get_listing_bid_history` defaults to `page: 1` and the current round. Follow
+`next_page` with the same `listing_id` and `round_id` to read older bids. Pages
+run from 1 through 5. Each call scans up to five upstream pages of 100 bids and
+assigns bidder numbers across that scan before returning the requested page.
+Changes to an active round between calls can shift page boundaries or labels.
+
+`complete` means the scan collected the reported number of distinct bids for the
+round. `bidder_count` is available when the scan is complete. `truncated` flags
+an incomplete scan or output limits that shortened fields or the rounds list.
+Ordinary pagination is indicated by `next_page`. When `next_page` is `null`, the
+scan has no further bids to return. A page within 1 through 5 that is beyond the
+available bids returns an empty list.
 
 ### Permissions you control
 
