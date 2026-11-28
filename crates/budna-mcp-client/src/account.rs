@@ -259,7 +259,7 @@ impl AccountApiClient {
         self.writes.scopes()
     }
 
-    /// Scope metadata and token validation must describe the same profile.
+    /// Permissions this deployment advertises and can use from a validated grant.
     pub fn supported_scopes(&self) -> impl Iterator<Item = &'static str> {
         ACCOUNT_SCOPES
             .into_iter()
@@ -281,11 +281,6 @@ impl AccountApiClient {
         let result: ExchangeResponse = self
             .send(OPERATION, request, MAX_TOKEN_RESPONSE_BYTES)
             .await?;
-        let scopes = result
-            .scope
-            .split_whitespace()
-            .map(str::to_owned)
-            .collect::<Vec<_>>();
         if result.token_type != "Bearer"
             || !(1..=60).contains(&result.expires_in)
             || result.resource != self.resource
@@ -294,20 +289,36 @@ impl AccountApiClient {
             || !valid_label(&result.client_id)
             || !valid_credential(result.access_token.0.as_str())
             || result.access_token.0.len() > 512
-            || scopes.is_empty()
-            || scopes.len() > self.supported_scopes().count()
-            || scopes
-                .iter()
-                .any(|scope| !self.supported_scopes().any(|allowed| allowed == scope))
-            || scopes.iter().collect::<BTreeSet<_>>().len() != scopes.len()
         {
             return Err(invalid_response(OPERATION));
         }
+        let scopes = self
+            .project_grant_scopes(&result.scope)
+            .ok_or_else(|| invalid_response(OPERATION))?;
         Ok(DelegatedAccess {
             credential: result.access_token,
             subject: result.subject,
-            scopes: Arc::from(scopes),
+            scopes,
             expires: Instant::now() + Duration::from_secs(result.expires_in),
+        })
+    }
+
+    fn project_grant_scopes(&self, scope: &str) -> Option<Arc<[String]>> {
+        let mut granted = BTreeSet::new();
+        for scope in scope.split_whitespace() {
+            if (!ACCOUNT_SCOPES.contains(&scope)
+                && AccountWritePermissions::from_scopes(scope).is_err())
+                || !granted.insert(scope)
+            {
+                return None;
+            }
+        }
+        // A valid grant may outlive a deployment profile that enabled more capabilities.
+        (!granted.is_empty()).then(|| {
+            self.supported_scopes()
+                .filter(|scope| granted.contains(scope))
+                .map(str::to_owned)
+                .collect()
         })
     }
 
@@ -2173,22 +2184,48 @@ mod tests {
         drop(mock);
     }
 
-    #[tokio::test]
-    async fn exchange_accepts_every_known_permission_once() {
-        for (scope, accepted) in [
-            (ACCOUNT_SCOPES.join(" "), true),
-            (format!("{BIDS_READ_SCOPE} {BIDS_READ_SCOPE}"), false),
-            (format!("{ORDERS_READ_SCOPE} orders:write"), false),
+    #[test]
+    fn exchange_projects_known_grants_to_the_enabled_profile()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let issuer = "https://api.example.test";
+        let read = AccountApiClient::new(
+            ClientConfig::new(issuer)?,
+            issuer,
+            RESOURCE,
+            SERVICE.to_owned(),
+        )?;
+        let pilot = read.clone().with_private_watchlist_writes(true);
+        let grant = format!(
+            "{} {WATCHLIST_WRITE_SCOPE} {OFFERS_WRITE_SCOPE} {PERSONAL_BLOCKS_READ_SCOPE}",
+            ACCOUNT_SCOPES.join(" ")
+        );
+        let mut expected = ACCOUNT_SCOPES.map(str::to_owned).to_vec();
+        assert_eq!(
+            read.project_grant_scopes(&grant).as_deref(),
+            Some(expected.as_slice())
+        );
+        expected.push(WATCHLIST_WRITE_SCOPE.to_owned());
+        assert_eq!(
+            pilot.project_grant_scopes(&grant).as_deref(),
+            Some(expected.as_slice())
+        );
+        assert_eq!(
+            read.project_grant_scopes(WATCHLIST_WRITE_SCOPE).as_deref(),
+            Some([].as_slice())
+        );
+
+        for scope in [
+            String::new(),
+            format!("{BIDS_READ_SCOPE} {BIDS_READ_SCOPE}"),
+            format!("{WATCHLIST_WRITE_SCOPE} {WATCHLIST_WRITE_SCOPE}"),
+            format!("{ORDERS_READ_SCOPE} orders:write"),
         ] {
-            let api = MockServer::start().await;
-            exchange(&api, "incoming", "downstream", USER_A, &scope).await;
-            let result = client(&api).exchange("incoming").await;
-            assert_eq!(result.is_ok(), accepted, "{scope}");
-            if let Ok(access) = result {
-                assert!(ACCOUNT_SCOPES.iter().all(|scope| access.allows(scope)));
-            }
+            assert!(read.project_grant_scopes(&scope).is_none());
+            assert!(pilot.project_grant_scopes(&scope).is_none());
         }
+        Ok(())
     }
+
     #[tokio::test]
     async fn order_detail_auto_bids_and_second_chances_decode_their_contract() {
         let api = MockServer::start().await;
