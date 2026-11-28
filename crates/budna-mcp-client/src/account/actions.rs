@@ -11,8 +11,11 @@ pub(super) fn valid_action_text(value: &str, limit: usize) -> bool {
 }
 
 pub(super) fn valid_outgoing_text(value: &str, limit: usize, allow_line_breaks: bool) -> bool {
+    value.chars().count() <= limit && valid_outgoing_text_content(value, allow_line_breaks)
+}
+
+pub(super) fn valid_outgoing_text_content(value: &str, allow_line_breaks: bool) -> bool {
     !value.trim().is_empty()
-        && value.chars().count() <= limit
         && !value.chars().any(|ch| {
             (ch.is_control() && !(allow_line_breaks && matches!(ch, '\n' | '\r' | '\t')))
                 || budna_mcp_core::is_hidden_format(ch)
