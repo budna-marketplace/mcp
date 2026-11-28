@@ -1,11 +1,14 @@
 use super::{
     AccountApiClient, AccountWatchlistActionStatus, ClientError, DelegatedAccess,
-    MESSAGES_READ_SCOPE, MESSAGES_WRITE_SCOPE, actions::valid_outgoing_text, invalid_input,
+    MESSAGES_READ_SCOPE, MESSAGES_WRITE_SCOPE, actions::valid_outgoing_text_content, invalid_input,
     invalid_response, is_action_id, is_listing_id, is_user_id,
 };
 use crate::is_public_username;
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
+
+/// Maximum size of private message text in UTF-8 bytes.
+pub const MAX_PRIVATE_MESSAGE_TEXT_BYTES: usize = 10_000;
 
 #[derive(Debug, Deserialize)]
 pub struct MessageRecipient {
@@ -217,9 +220,15 @@ impl AccountApiClient {
             || !is_public_username(content.recipient_username)
             || !is_user_id(content.recipient_user_id)
             || content.recipient_user_id == access.subject
-            || !valid_outgoing_text(content.text, 10_000, true)
+            || !valid_outgoing_text_content(content.text, true)
         {
             return Err(invalid_input(op, "Invalid audience, message or text"));
+        }
+        if content.text.len() > MAX_PRIVATE_MESSAGE_TEXT_BYTES {
+            return Err(invalid_input(
+                op,
+                "Private message text exceeds the UTF-8 byte limit",
+            ));
         }
         let mut body = Body {
             content,

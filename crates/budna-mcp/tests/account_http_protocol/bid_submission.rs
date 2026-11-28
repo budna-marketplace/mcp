@@ -24,32 +24,56 @@ async fn quote_and_commit_keep_the_amount_round_and_approval_separate() -> Resul
     let prepare = "prepare_my_bid";
     let submit = "submit_my_quoted_bid";
     let quote = json!({"quote_id":quote_id,"listing_id":LISTING_A,"live_session_id":null,"round_ref":format!("round_{}","A".repeat(43)),"bid":amount("100.1"),"current_bid":null,"minimum_bid":amount("95"),"increment":amount("5"),"buyer_protection_fee":amount("4.5"),"buyer_protection_mandatory":false,"unpaid_fee":amount("5"),"payment_due_hours":48,"payment_grace_hours":0,"delivery_at_checkout":true,"ends_at":2000000000000_i64,"expires_at":1900000000000_i64});
-    let mut wire = quote.clone();
-    wire["extra"] = json!(SENTINEL);
-    Mock::given(method("POST"))
-        .and(path(format!(
-            "/api/v1/mcp/account/listings/{LISTING_A}/bid-quote"
-        )))
-        .and(matches_header("authorization", "Bearer reader-grant"))
-        .and(body_json(json!({"bid":amount("100.10")})))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success":true,"data":wire})))
-        .expect(1)
-        .mount(&api)
-        .await;
-    let response: Value = post(
-        &client,
-        &endpoint,
-        "reader",
-        call(
-            prepare,
-            json!({"listing_id":LISTING_A,"bid":amount("100.10")}),
+    for (bid, fee, valid) in [
+        ("100.10", None, true),
+        ("20000.00", Some(amount("0")), true),
+        ("20000.25", Some(amount("0.01")), true),
+        ("20000.30", Some(amount("0.006")), false),
+        (
+            "20001.00",
+            Some(json!({"amount":"0.02","currency_code":"NOK"})),
+            false,
         ),
-    )
-    .await?
-    .error_for_status()?
-    .json()
-    .await?;
-    assert_eq!(response.pointer("/result/structuredContent"), Some(&quote));
+    ] {
+        let mut expected = quote.clone();
+        let canonical_bid = bid.trim_end_matches('0').trim_end_matches('.');
+        if let Some(fee) = fee {
+            expected["bid"] = amount(canonical_bid);
+            expected["high_value_fee"] = fee;
+        }
+        let mut wire = expected.clone();
+        wire["extra"] = json!(SENTINEL);
+        let _quote = Mock::given(method("POST"))
+            .and(path(format!(
+                "/api/v1/mcp/account/listings/{LISTING_A}/bid-quote"
+            )))
+            .and(matches_header("authorization", "Bearer reader-grant"))
+            .and(body_json(json!({"bid":amount(bid)})))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({"success":true,"data":wire})),
+            )
+            .expect(1)
+            .mount_as_scoped(&api)
+            .await;
+        let response: Value = post(
+            &client,
+            &endpoint,
+            "reader",
+            call(prepare, json!({"listing_id":LISTING_A,"bid":amount(bid)})),
+        )
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+        if valid {
+            assert_eq!(
+                response.pointer("/result/structuredContent"),
+                Some(&expected)
+            );
+        } else {
+            assert_write_error(&response, prepare, "BUDNA_API_INVALID_RESPONSE")?;
+        }
+    }
     let submit_args = json!({"listing_id":LISTING_A,"quote_id":quote_id,"bid":amount("100.10")});
     assert_eq!(
         post(
