@@ -1365,6 +1365,7 @@ async fn watchlist_management_requires_separate_consent_and_returns_scoped_recei
     let api = MockServer::start().await;
     exchange(&api, "manager", "delegated-manager", USER_A, MANAGE).await;
     exchange(&api, "saver", "delegated-saver", USER_B, "watchlist:write").await;
+    exchange(&api, "reader", "delegated-reader", USER_B, "watchlist:read").await;
     let mut server = start_http_server(
         &api.uri(),
         30,
@@ -1391,6 +1392,18 @@ async fn watchlist_management_requires_separate_consent_and_returns_scoped_recei
         .pointer("/result/tools")
         .and_then(Value::as_array)
         .context("tools")?;
+    let status_tool = tools
+        .iter()
+        .find(|tool| tool["name"] == "get_my_action_status")
+        .context("action status tool")?;
+    assert!(status_tool["outputSchema"]["properties"]["failure_reason"].is_object());
+    assert!(
+        status_tool["outputSchema"]["required"]
+            .as_array()
+            .context("required action status fields")?
+            .iter()
+            .all(|field| field != "failure_reason")
+    );
     for args in [
         json!({"name":"Books"}),
         json!({"name":"Books","request_id":"bad"}),
@@ -1507,20 +1520,44 @@ async fn watchlist_management_requires_separate_consent_and_returns_scoped_recei
         .await?;
         assert_write_error(&invalid, "create_my_private_watchlist", "INVALID_INPUT")?;
     }
-    for status in [
-        "executed",
-        "executing",
-        "unknown",
-        "awaiting_confirmation",
-        "declined",
-        "expired",
-        "failed",
-        "refused",
+    let denied = post(
+        &client,
+        &endpoint,
+        "reader",
+        call("get_my_action_status", json!({"action_id":ACTION})),
+    )
+    .await?;
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    for (status, code, reason) in [
+        ("executed", Some(json!("STATE_CONFLICT")), None),
+        ("executing", None, None),
+        ("unknown", None, None),
+        ("awaiting_confirmation", None, None),
+        ("declined", None, None),
+        ("expired", None, None),
+        ("refused", None, None),
+        ("failed", None, None),
+        ("failed", Some(json!(SENTINEL)), None),
+        ("failed", Some(json!({"detail":SENTINEL})), None),
+        (
+            "failed",
+            Some(json!("STATE_CONFLICT")),
+            Some("state_conflict"),
+        ),
     ] {
-        let _route = Mock::given(method("GET")).and(path(format!("/api/v1/mcp/account/actions/{ACTION}")))
-            .and(matches_header("authorization","Bearer delegated-manager"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success":true,"data":{"id":ACTION,"status":status,"expires_at":null,"extra":SENTINEL}})))
-            .expect(1).mount_as_scoped(&api).await;
+        let mut data = json!({"id":ACTION,"status":status,"expires_at":null,"extra":SENTINEL});
+        if let Some(code) = code {
+            data["error_code"] = code;
+        }
+        let _route = Mock::given(method("GET"))
+            .and(path(format!("/api/v1/mcp/account/actions/{ACTION}")))
+            .and(matches_header("authorization", "Bearer delegated-manager"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({"success":true,"data":data})),
+            )
+            .expect(1)
+            .mount_as_scoped(&api)
+            .await;
         let result: Value = post(
             &client,
             &endpoint,
@@ -1531,10 +1568,11 @@ async fn watchlist_management_requires_separate_consent_and_returns_scoped_recei
         .error_for_status()?
         .json()
         .await?;
-        assert_eq!(
-            result.pointer("/result/structuredContent"),
-            Some(&json!({"action_id":ACTION,"status":status,"expires_at":null}))
-        );
+        let mut expected = json!({"action_id":ACTION,"status":status,"expires_at":null});
+        if let Some(reason) = reason {
+            expected["failure_reason"] = json!(reason);
+        }
+        assert_eq!(result.pointer("/result/structuredContent"), Some(&expected));
         assert!(!result.to_string().contains(SENTINEL));
     }
     server.child.kill().await?;

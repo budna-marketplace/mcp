@@ -23,6 +23,7 @@ use reqwest::{
 use serde::de::DeserializeOwned;
 use thiserror::Error;
 
+pub use account::AccountActionFailureReason;
 pub use account::BIDS_WRITE_SCOPE;
 pub use account::CHAT_ROOMS_READ_SCOPE;
 pub use account::DISPUTE_CASES_WRITE_SCOPE;

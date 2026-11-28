@@ -41,11 +41,67 @@ pub enum AccountActionState {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(from = "ActionStatusResponse")]
 pub struct AccountActionStatus {
-    #[serde(rename = "id")]
     pub action_id: String,
     pub status: AccountActionState,
     pub expires_at: Option<i64>,
+    /// A recognized reason when the action has failed.
+    pub failure_reason: Option<AccountActionFailureReason>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AccountActionFailureReason {
+    BidPreempted,
+    BidTooLow,
+    ChatVerificationRequired,
+    InvalidInput,
+    OperationNotAllowed,
+    RateLimitExceeded,
+    ResourceNotFound,
+    SellerVerificationRequired,
+    ServiceUnavailable,
+    StateConflict,
+}
+
+#[derive(Deserialize)]
+struct ActionStatusResponse {
+    id: String,
+    status: AccountActionState,
+    expires_at: Option<i64>,
+    error_code: Option<serde_json::Value>,
+}
+
+impl From<ActionStatusResponse> for AccountActionStatus {
+    fn from(response: ActionStatusResponse) -> Self {
+        use AccountActionFailureReason as Reason;
+        let code = response
+            .error_code
+            .as_ref()
+            .and_then(serde_json::Value::as_str);
+        let failure_reason = match (response.status, code) {
+            (AccountActionState::Failed, Some(code)) => match code {
+                "BID_PREEMPTED" => Some(Reason::BidPreempted),
+                "BID_TOO_LOW" => Some(Reason::BidTooLow),
+                "CHAT_VERIFICATION_REQUIRED" => Some(Reason::ChatVerificationRequired),
+                "INVALID_INPUT" => Some(Reason::InvalidInput),
+                "OPERATION_NOT_ALLOWED" => Some(Reason::OperationNotAllowed),
+                "RATE_LIMIT_EXCEEDED" => Some(Reason::RateLimitExceeded),
+                "RESOURCE_NOT_FOUND" => Some(Reason::ResourceNotFound),
+                "SELLER_VERIFICATION_REQUIRED" => Some(Reason::SellerVerificationRequired),
+                "SERVICE_UNAVAILABLE" => Some(Reason::ServiceUnavailable),
+                "STATE_CONFLICT" => Some(Reason::StateConflict),
+                _ => None,
+            },
+            _ => None,
+        };
+        Self {
+            action_id: response.id,
+            status: response.status,
+            expires_at: response.expires_at,
+            failure_reason,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -204,5 +260,68 @@ impl AccountApiClient {
                 rejection_status: None,
                 retry_after: None,
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AccountActionFailureReason as Reason, AccountActionState, AccountActionStatus};
+    use serde_json::{Value, json};
+
+    #[test]
+    fn decodes_only_recognized_reasons_on_failed_actions() -> serde_json::Result<()> {
+        let mut response = json!({"id":"receipt","status":"failed","expires_at":123});
+        for (code, reason) in [
+            ("BID_PREEMPTED", Reason::BidPreempted),
+            ("BID_TOO_LOW", Reason::BidTooLow),
+            (
+                "CHAT_VERIFICATION_REQUIRED",
+                Reason::ChatVerificationRequired,
+            ),
+            ("INVALID_INPUT", Reason::InvalidInput),
+            ("OPERATION_NOT_ALLOWED", Reason::OperationNotAllowed),
+            ("RATE_LIMIT_EXCEEDED", Reason::RateLimitExceeded),
+            ("RESOURCE_NOT_FOUND", Reason::ResourceNotFound),
+            (
+                "SELLER_VERIFICATION_REQUIRED",
+                Reason::SellerVerificationRequired,
+            ),
+            ("SERVICE_UNAVAILABLE", Reason::ServiceUnavailable),
+            ("STATE_CONFLICT", Reason::StateConflict),
+        ] {
+            response["error_code"] = json!(code);
+            let action: AccountActionStatus = serde_json::from_value(response.clone())?;
+            assert_eq!(action.status, AccountActionState::Failed);
+            assert_eq!(action.failure_reason, Some(reason));
+        }
+        response["status"] = json!("refused");
+        let action: AccountActionStatus = serde_json::from_value(response)?;
+        assert_eq!(action.status, AccountActionState::Refused);
+        assert_eq!(action.failure_reason, None);
+        Ok(())
+    }
+
+    #[test]
+    fn preserves_status_when_the_reason_is_unavailable() -> serde_json::Result<()> {
+        let response = json!({"id":"receipt","status":"failed","expires_at":123});
+        for code in [
+            None,
+            Some(Value::Null),
+            Some(json!("UNRECOGNIZED_FAILURE")),
+            Some(json!("state_conflict")),
+            Some(json!({"code":"STATE_CONFLICT"})),
+            Some(json!(500)),
+        ] {
+            let mut response = response.clone();
+            if let Some(code) = code {
+                response["error_code"] = code;
+            }
+            let action: AccountActionStatus = serde_json::from_value(response)?;
+            assert_eq!(action.action_id, "receipt");
+            assert_eq!(action.status, AccountActionState::Failed);
+            assert_eq!(action.expires_at, Some(123));
+            assert_eq!(action.failure_reason, None);
+        }
+        Ok(())
     }
 }
