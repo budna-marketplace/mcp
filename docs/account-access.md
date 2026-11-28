@@ -273,13 +273,35 @@ selects the separate `watchlists:write` permission to manage their lists.
 | `get_my_action_status` | `action_id` from one receipt | Reads the action on its original connection with the permission that submitted it. |
 
 A management receipt contains `action_id`, `watchlist_id` and `status`.
-The list ID may be unknown while creation is unresolved. Only `executed`
-confirms completion. To resolve a receipt, the status tool returns the same
-action reference, its current state and an optional expiry in epoch milliseconds.
+The list ID may be unknown while creation is unresolved.
 When a receipt is lost, check Connected apps in Budna and read the affected list
 before requesting another change. Private list names never appear in receipts.
 Public, default, missing and foreign lists return the same unavailable result
 for rename and delete. List discovery still requires `watchlist:read`.
+
+## Account action status
+
+`get_my_action_status` returns the action reference, its current state and an
+optional expiry in epoch milliseconds. Only `executed` confirms completion.
+For `status: "failed"`, the response includes `failure_reason` when Budna can
+identify one of the reasons below. The field is omitted for all other states
+and for failures with an unavailable or unrecognized reason.
+
+| `failure_reason` | What to check |
+| --- | --- |
+| `bid_preempted` | An earlier automatic bid took priority. Check the current auction state and minimum bid. |
+| `bid_too_low` | The amount did not meet the bid minimum. Check the current minimum. |
+| `chat_verification_required` | Complete the verification required to post in Budna. |
+| `invalid_input` | Review the submitted values and correct the request. |
+| `operation_not_allowed` | Check current eligibility or available actions in Budna. |
+| `rate_limit_exceeded` | Wait before requesting another action. |
+| `resource_not_found` | Check whether the listing or other target is still available to the connected account. |
+| `seller_verification_required` | Complete seller verification in Budna. |
+| `service_unavailable` | Check the action in Budna when the service is available. |
+| `state_conflict` | Review the current state and get a fresh quote or revision when the action requires one. |
+
+Use the reason to explain the outcome and review the next step with the customer
+before submitting another action.
 
 ## Verified listing drafts
 
