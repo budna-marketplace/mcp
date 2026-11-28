@@ -32,7 +32,7 @@ impl AccountMcpServer {
     }
     #[tool(
         title = "Prepare my automatic bid maximum",
-        description = "Prepare a short-lived quote to set or raise one private automatic maximum. Review the maximum, applicable fees, round, current mandate and possible immediate bid with the buyer. Requires bids:read.",
+        description = "Prepare a short-lived quote to set or raise one private automatic maximum. Review the maximum, applicable fees, round, current mandate and possible immediate bid with the buyer. An omitted high-value fee at the maximum is unknown. Requires bids:read.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
