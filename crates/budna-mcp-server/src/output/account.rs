@@ -1,4 +1,4 @@
-use budna_mcp_client::{AccountListingPage, AccountSummary};
+use budna_mcp_client::{AccountActionFailureReason, AccountListingPage, AccountSummary};
 use rmcp::schemars;
 use serde::Serialize;
 
@@ -146,6 +146,42 @@ pub struct ActionStatusOutput {
     pub status: ActionStateOutput,
     /// Unix epoch milliseconds, when applicable.
     pub expires_at: Option<i64>,
+    /// A recognized reason for a failed action, when available.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure_reason: Option<ActionFailureReasonOutput>,
+}
+
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ActionFailureReasonOutput {
+    BidPreempted,
+    BidTooLow,
+    ChatVerificationRequired,
+    InvalidInput,
+    OperationNotAllowed,
+    RateLimitExceeded,
+    ResourceNotFound,
+    SellerVerificationRequired,
+    ServiceUnavailable,
+    StateConflict,
+}
+
+impl From<AccountActionFailureReason> for ActionFailureReasonOutput {
+    fn from(reason: AccountActionFailureReason) -> Self {
+        use AccountActionFailureReason as Reason;
+        match reason {
+            Reason::BidPreempted => Self::BidPreempted,
+            Reason::BidTooLow => Self::BidTooLow,
+            Reason::ChatVerificationRequired => Self::ChatVerificationRequired,
+            Reason::InvalidInput => Self::InvalidInput,
+            Reason::OperationNotAllowed => Self::OperationNotAllowed,
+            Reason::RateLimitExceeded => Self::RateLimitExceeded,
+            Reason::ResourceNotFound => Self::ResourceNotFound,
+            Reason::SellerVerificationRequired => Self::SellerVerificationRequired,
+            Reason::ServiceUnavailable => Self::ServiceUnavailable,
+            Reason::StateConflict => Self::StateConflict,
+        }
+    }
 }
 
 impl From<budna_mcp_client::AccountActionState> for ActionStateOutput {
@@ -170,6 +206,7 @@ impl From<budna_mcp_client::AccountActionStatus> for ActionStatusOutput {
             action_id: action.action_id,
             status: action.status.into(),
             expires_at: action.expires_at,
+            failure_reason: action.failure_reason.map(Into::into),
         }
     }
 }

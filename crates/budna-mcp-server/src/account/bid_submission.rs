@@ -8,7 +8,7 @@ use crate::{
 impl AccountMcpServer {
     #[tool(
         title = "Prepare my bid",
-        description = "Prepare a short-lived quote for one exact bid in SEK. Review the current round, minimum, applicable fees and payment deadline with the customer. Preparing the quote reserves no stock and places no bid. Requires bids:read.",
+        description = "Prepare a short-lived quote for one exact bid in SEK. Review the current round, minimum, applicable fees and payment deadline with the customer. An omitted high-value fee is unknown. Preparing the quote reserves no stock and places no bid. Requires bids:read.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
