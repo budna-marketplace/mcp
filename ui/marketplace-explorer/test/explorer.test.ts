@@ -113,6 +113,36 @@ function deferredResult() {
 }
 
 describe("MarketplaceExplorer", () => {
+  it.each([
+    ["en-US", "Paid placement"],
+    ["sv-SE", "Betald placering"],
+    ["nb-NO", "Betalt plassering"],
+  ])(
+    "labels search cards with explicit paid placement in %s",
+    (locale, label) => {
+      const bridge = new FakeBridge();
+      bridge.hostContext.locale = locale;
+      const { root } = renderSearch(
+        searchResult([
+          listing(1, { is_boosted: true }),
+          listing(2, { has_search_priority: true, is_boosted: false }),
+          listing(3, { has_search_priority: true, is_boosted: true }),
+          listing(4, { has_search_priority: false, is_boosted: false }),
+          listing(5, { featured: true }),
+          listing(6, { has_search_priority: "true", is_boosted: 1 }),
+        ]),
+        bridge,
+      );
+      expect(
+        [...root.querySelectorAll(".listing-card")].map((card) =>
+          [...card.querySelectorAll(".badge-paid-placement")].map(
+            (badge) => badge.textContent,
+          ),
+        ),
+      ).toEqual([[label], [label], [label], [], [], []]);
+    },
+  );
+
   it("makes no shipping claims when a search result omits shipping fields", () => {
     const card = listing(1);
     delete card.shipping_cost;
@@ -580,6 +610,41 @@ describe("MarketplaceExplorer", () => {
     expect(root.textContent).toContain("sent to the conversation");
   });
 
+  it("keeps search placement in the comparison after opening listing detail", async () => {
+    const { bridge, root } = renderSearch(
+      searchResult([
+        listing(1, { has_search_priority: true, is_boosted: false }),
+        listing(2),
+      ]),
+    );
+    root
+      .querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[0]
+      ?.click();
+    root
+      .querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1]
+      ?.click();
+    root.querySelector<HTMLButtonElement>(".title-button")?.click();
+    await vi.waitFor(() =>
+      expect(root.querySelector(".detail")).not.toBeNull(),
+    );
+    const compare = [
+      ...root.querySelectorAll<HTMLButtonElement>("button"),
+    ].find((button) => button.textContent === "Ask AI to compare");
+    compare?.click();
+
+    await vi.waitFor(() => expect(bridge.messages).toHaveLength(1));
+    expect(bridge.contexts[0]).toMatchObject({
+      listings: [
+        { id: listingId(1), has_search_priority: true, is_boosted: false },
+        { id: listingId(2) },
+      ],
+      type: "budna_listing_comparison",
+      version: "1",
+    });
+    expect(bridge.messages[0]).toContain("paid search placement");
+    expect(root.textContent).toContain("sent to the conversation");
+  });
+
   it.each(["context", "message"] as const)(
     "preserves selection when the host rejects the comparison %s request",
     async (failure) => {
@@ -671,7 +736,9 @@ describe("MarketplaceExplorer", () => {
   });
 
   it("refreshes selected listing data before sending a comparison", async () => {
-    const { bridge, root } = renderSearch();
+    const { bridge, root } = renderSearch(
+      searchResult([listing(1, { is_boosted: true }), listing(2)]),
+    );
     root
       .querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[0]
       ?.click();
@@ -679,7 +746,10 @@ describe("MarketplaceExplorer", () => {
       .querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1]
       ?.click();
     bridge.nextResult = searchResult([
-      listing(1, { current_bid: { amount: "1777.00", currency_code: "NOK" } }),
+      listing(1, {
+        current_bid: { amount: "1777.00", currency_code: "NOK" },
+        is_boosted: false,
+      }),
       listing(2),
     ]);
     const refresh = [
@@ -694,7 +764,7 @@ describe("MarketplaceExplorer", () => {
     await vi.waitFor(() => expect(bridge.contexts).toHaveLength(1));
     expect(bridge.contexts[0]).toMatchObject({
       listings: [
-        { id: listingId(1), price: { amount: "1777.00" } },
+        { id: listingId(1), price: { amount: "1777.00" }, is_boosted: false },
         { id: listingId(2) },
       ],
     });

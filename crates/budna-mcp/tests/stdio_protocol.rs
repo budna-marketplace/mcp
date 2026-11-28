@@ -231,6 +231,8 @@ async fn mount_public_tool_mocks(api: &MockServer) {
                     "start_time": 1_700_000_000_000_i64,
                     "end_time": 1_800_000_000_000_i64,
                     "featured": false,
+                    "is_boosted": true,
+                    "has_search_priority": false,
                     "tags": ["camera"],
                     "image_ids": ["123e4567-e89b-12d3-a456-426614174000"],
                     "primary_image_id": "123e4567-e89b-12d3-a456-426614174000",
@@ -974,6 +976,13 @@ async fn packaged_binary_serves_the_public_explore_profile_over_stdio() -> Resul
             .context("hits schema should declare item constraints")?,
     )
     .context("listing card schema should resolve locally")?;
+    let card_schema_required = card_schema["required"]
+        .as_array()
+        .context("listing card schema should declare its required fields")?;
+    for field in ["is_boosted", "has_search_priority"] {
+        assert!(card_schema["properties"].get(field).is_some());
+        assert!(!card_schema_required.contains(&json!(field)));
+    }
     assert_eq!(
         card_schema.pointer("/properties/tags/items/maxLength"),
         Some(&json!(512))
@@ -1292,6 +1301,11 @@ async fn packaged_binary_serves_the_public_explore_profile_over_stdio() -> Resul
     let search = successful_outputs
         .get("search_listings")
         .context("search output should be retained")?;
+    assert_eq!(search.pointer("/hits/0/is_boosted"), Some(&json!(true)));
+    assert_eq!(
+        search.pointer("/hits/0/has_search_priority"),
+        Some(&json!(false))
+    );
     assert_eq!(
         search.pointer("/hits/0/listing_url"),
         Some(&json!(format!(

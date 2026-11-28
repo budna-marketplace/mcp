@@ -63,6 +63,11 @@ export interface SellerProfile {
   username?: string;
 }
 
+interface SearchPlacement {
+  isBoosted?: boolean;
+  hasSearchPriority?: boolean;
+}
+
 export interface Listing {
   id: string;
   sellerId: string;
@@ -86,6 +91,7 @@ export interface Listing {
   endTime: number;
   bidCount?: number;
   hasBids: boolean;
+  searchPlacement?: SearchPlacement;
   location?: PublicLocation;
   buyerProtection?: BuyerProtection;
 }
@@ -141,7 +147,7 @@ export function normalizeToolResult(
     return normalizeCollection(root, source, "listings", title, origins);
   }
   if (source.name === "get_listing" || looksLikeDetail(root)) {
-    const listing = normalizeListing(root, true, origins);
+    const listing = normalizeListing(root, "detail", origins);
     return listing
       ? { ok: true, view: { kind: "detail", listing, source } }
       : { ok: false, reason: "malformed" };
@@ -162,7 +168,13 @@ function normalizeCollection(
 
   const listings = dedupeAndCap(
     rawListings
-      .map((value) => normalizeListing(asObject(value), false, origins))
+      .map((value) =>
+        normalizeListing(
+          asObject(value),
+          field === "hits" ? "search" : "summary",
+          origins,
+        ),
+      )
       .filter((value): value is Listing => value !== undefined),
   );
   if (rawListings.length > 0 && listings.length === 0) {
@@ -197,7 +209,7 @@ function normalizeCollection(
 
 function normalizeListing(
   root: JsonObject | undefined,
-  detail: boolean,
+  kind: "search" | "summary" | "detail",
   origins: Readonly<PublicOrigins>,
 ): Listing | undefined {
   if (!root) return undefined;
@@ -242,7 +254,8 @@ function normalizeListing(
     categoryName: boundedString(root.category_name, 250),
     condition,
     currentBid: normalizeMoney(root.current_bid),
-    description: detail ? boundedString(root.description, 20_000) : undefined,
+    description:
+      kind === "detail" ? boundedString(root.description, 20_000) : undefined,
     endTime,
     freeShipping:
       typeof root.free_shipping === "boolean" ? root.free_shipping : undefined,
@@ -253,6 +266,8 @@ function normalizeListing(
     listingUrl,
     location: normalizeLocation(root.location),
     primaryImageUrl,
+    searchPlacement:
+      kind === "search" ? normalizeSearchPlacement(root) : undefined,
     sellerId,
     sellerName: boundedString(root.seller_name, 250),
     sellerUsername: boundedString(root.seller_username, 250),
@@ -261,6 +276,27 @@ function normalizeListing(
     status,
     title: boundedString(root.title, 500),
   };
+}
+
+function normalizeSearchPlacement(
+  root: JsonObject,
+): SearchPlacement | undefined {
+  const isBoosted =
+    typeof root.is_boosted === "boolean" ? root.is_boosted : undefined;
+  const hasSearchPriority =
+    typeof root.has_search_priority === "boolean"
+      ? root.has_search_priority
+      : undefined;
+  if (isBoosted !== undefined || hasSearchPriority !== undefined) {
+    return { isBoosted, hasSearchPriority };
+  }
+}
+
+export function hasPaidPlacement(listing: Listing): boolean {
+  return (
+    listing.searchPlacement?.isBoosted === true ||
+    listing.searchPlacement?.hasSearchPriority === true
+  );
 }
 
 export function dedupeAndCap(listings: readonly Listing[]): Listing[] {
@@ -323,6 +359,8 @@ export interface ComparisonListing {
   listing_url: string;
   price: Money;
   condition: string;
+  is_boosted?: boolean;
+  has_search_priority?: boolean;
   shipping?: {
     free?: boolean;
     pickup?: boolean;
@@ -356,6 +394,12 @@ export function comparisonPayload(
         id: listing.id,
         listing_url: listing.listingUrl,
         price: displayedPrice(listing).money,
+        ...(listing.searchPlacement?.isBoosted !== undefined
+          ? { is_boosted: listing.searchPlacement.isBoosted }
+          : {}),
+        ...(listing.searchPlacement?.hasSearchPriority !== undefined
+          ? { has_search_priority: listing.searchPlacement.hasSearchPriority }
+          : {}),
         ...(listing.freeShipping !== undefined ||
         listing.allowPickup !== undefined ||
         listing.shippingCost

@@ -97,6 +97,12 @@ pub struct ListingCardOutput {
     pub start_time: i64,
     pub end_time: i64,
     pub featured: bool,
+    /// Whether a paid visibility boost is active, when provided by Budna search.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_boosted: Option<bool>,
+    /// Whether paid search priority applies, when provided by Budna search.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub has_search_priority: Option<bool>,
     #[schemars(length(max = 50), inner(length(max = 512)))]
     pub tags: Vec<String>,
     #[schemars(
@@ -165,6 +171,8 @@ impl ListingCardOutput {
             start_time: hit.start_time,
             end_time: hit.end_time,
             featured: hit.featured,
+            is_boosted: hit.is_boosted,
+            has_search_priority: hit.has_search_priority,
             tags: budget.strings(hit.tags, MAX_LISTING_TAGS, MAX_DISPLAY_TEXT_BYTES),
             image_ids,
             primary_image_id,
@@ -858,6 +866,8 @@ pub(super) mod tests {
             start_time: 1_700_000_000_000,
             end_time: 1_800_000_000_000,
             featured: false,
+            is_boosted: None,
+            has_search_priority: None,
             tags: vec!["camera".to_owned()],
             image_ids: vec!["123e4567-e89b-12d3-a456-426614174000".to_owned()],
             primary_image_id: Some("123e4567-e89b-12d3-a456-426614174000".to_owned()),
@@ -868,9 +878,16 @@ pub(super) mod tests {
 
     #[test]
     fn search_projection_has_an_exact_allowlist_and_omits_currencyless_price_stats() {
+        let mut legacy_hit = search_hit(7);
+        legacy_hit.featured = true;
+        let paid_hit = SearchListingHit {
+            is_boosted: Some(false),
+            has_search_priority: Some(true),
+            ..search_hit(8)
+        };
         let result = ListingSearchResult {
-            hits: vec![search_hit(7)],
-            total: 1,
+            hits: vec![legacy_hit, paid_hit],
+            total: 2,
             page: 1,
             per_page: 10,
             total_pages: 1,
@@ -913,12 +930,9 @@ pub(super) mod tests {
                 "truncated",
             ])
         );
+        let legacy_hit_keys = keys(&value["hits"][0]);
         assert_eq!(
-            keys(
-                value
-                    .pointer("/hits/0")
-                    .unwrap_or_else(|| panic!("missing hit"))
-            ),
+            legacy_hit_keys,
             BTreeSet::from([
                 "buy_now_price",
                 "category_breadcrumb",
@@ -946,6 +960,15 @@ pub(super) mod tests {
                 "title",
             ])
         );
+        assert_eq!(
+            keys(&value["hits"][1]),
+            legacy_hit_keys
+                .into_iter()
+                .chain(["is_boosted", "has_search_priority"])
+                .collect()
+        );
+        assert_eq!(value["hits"][1]["is_boosted"], json!(false));
+        assert_eq!(value["hits"][1]["has_search_priority"], json!(true));
         assert_eq!(
             keys(
                 value

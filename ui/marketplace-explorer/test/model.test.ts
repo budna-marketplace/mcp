@@ -48,6 +48,56 @@ describe("marketplace result normalization", () => {
     );
   });
 
+  it("passes only known public placement booleans from search into comparisons", () => {
+    const normalized = normalizeToolResult(
+      searchResult([
+        listing(1, { is_boosted: true, has_search_priority: false }),
+        listing(2, { has_search_priority: true }),
+        listing(3, { has_search_priority: "true", is_boosted: 1 }),
+        listing(4, { featured: true }),
+      ]),
+      { arguments: {}, name: "search_listings" },
+    );
+    if (!normalized.ok || normalized.view.kind !== "collection") {
+      throw new Error("Synthetic listings should normalize");
+    }
+    const comparison = comparisonPayload(normalized.view.listings)?.listings;
+    expect(comparison?.[0]).toMatchObject({
+      has_search_priority: false,
+      is_boosted: true,
+    });
+    expect(comparison?.[1]).toHaveProperty("has_search_priority", true);
+    expect(comparison?.[1]).not.toHaveProperty("is_boosted");
+    for (const entry of comparison?.slice(2) ?? []) {
+      expect(entry).not.toHaveProperty("has_search_priority");
+      expect(entry).not.toHaveProperty("is_boosted");
+      expect(entry).not.toHaveProperty("featured");
+    }
+  });
+
+  it("ignores placement fields in non-search results", () => {
+    const overrides = { is_boosted: true, has_search_priority: true };
+    const detail = normalizeToolResult(detailResult(1, overrides), {
+      arguments: { listing_id: listingId(1) },
+      name: "get_listing",
+    });
+    const related = normalizeToolResult(
+      collectionResult([listing(2, overrides)]),
+      {
+        arguments: { listing_id: listingId(1) },
+        name: "get_listing_related",
+      },
+    );
+    expect(detail).toMatchObject({
+      ok: true,
+      view: { kind: "detail", listing: { searchPlacement: undefined } },
+    });
+    expect(related).toMatchObject({
+      ok: true,
+      view: { kind: "collection", listings: [{ searchPlacement: undefined }] },
+    });
+  });
+
   it.each([
     { id: 1 },
     { id: "1" },

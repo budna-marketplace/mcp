@@ -17,6 +17,10 @@ const en = {
   companySeller: "Company seller",
   compareMax: "You can compare up to 4 listings.",
   compareMin: "Select at least 2 listings to compare.",
+  comparePaidPlacement:
+    "Point out any paid search placement shown in the listing data.",
+  comparePrompt:
+    "Compare the selected Budna listings and explain the important trade-offs.",
   compareSent: "The selected listings were sent to the conversation.",
   compareUnavailable:
     "This AI client does not support comparison from an interactive card yet.",
@@ -50,6 +54,7 @@ const en = {
   noAttributes: "No attributes are available for this listing.",
   noBids: "No bids",
   notVerifiedSeller: "Not identity verified",
+  paidPlacement: "Paid placement",
   pickup: "Pickup available",
   positiveRatings: "Positive ratings",
   privateSeller: "Private seller",
@@ -105,6 +110,10 @@ const sv: TranslationTable = {
   companySeller: "Företagssäljare",
   compareMax: "Du kan jämföra upp till 4 annonser.",
   compareMin: "Välj minst 2 annonser att jämföra.",
+  comparePaidPlacement:
+    "Markera eventuell betald placering i sökresultaten som framgår av annonsuppgifterna.",
+  comparePrompt:
+    "Jämför de valda Budna-annonserna och förklara de viktigaste avvägningarna.",
   compareSent: "De valda annonserna skickades till konversationen.",
   compareUnavailable:
     "Den här AI-klienten stöder ännu inte jämförelse från ett interaktivt kort.",
@@ -137,6 +146,7 @@ const sv: TranslationTable = {
   noAttributes: "Det finns inga attribut för den här annonsen.",
   noBids: "Inga bud",
   notVerifiedSeller: "Inte identitetsverifierad",
+  paidPlacement: "Betald placering",
   pickup: "Avhämtning möjlig",
   positiveRatings: "Positiva betyg",
   privateSeller: "Privat säljare",
@@ -190,6 +200,10 @@ const no: TranslationTable = {
   companySeller: "Bedriftsselger",
   compareMax: "Du kan sammenligne opptil 4 annonser.",
   compareMin: "Velg minst 2 annonser å sammenligne.",
+  comparePaidPlacement:
+    "Oppgi eventuell betalt plassering i søkeresultatene som fremgår av annonseopplysningene.",
+  comparePrompt:
+    "Sammenlign de valgte Budna-annonsene og forklar de viktigste avveiningene.",
   compareSent: "De valgte annonsene ble sendt til samtalen.",
   compareUnavailable:
     "Denne KI-klienten støtter ikke sammenligning fra et interaktivt kort ennå.",
@@ -223,6 +237,7 @@ const no: TranslationTable = {
   noAttributes: "Ingen attributter er tilgjengelige for denne annonsen.",
   noBids: "Ingen bud",
   notVerifiedSeller: "Ikke identitetsverifisert",
+  paidPlacement: "Betalt plassering",
   pickup: "Henting tilgjengelig",
   positiveRatings: "Positive vurderinger",
   privateSeller: "Privat selger",

@@ -110,6 +110,8 @@ pub struct SearchListingHit {
     pub start_time: i64,
     pub end_time: i64,
     pub featured: bool,
+    pub is_boosted: Option<bool>,
+    pub has_search_priority: Option<bool>,
     pub tags: Vec<String>,
     pub image_ids: Vec<String>,
     pub primary_image_id: Option<String>,
