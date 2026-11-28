@@ -167,6 +167,42 @@ describe("MarketplaceExplorer", () => {
     expect(bridge.calls[0]?.arguments_).toEqual({ listing_id: listingId(1) });
   });
 
+  it.each([
+    ["in_stock", false],
+    ["auction", true],
+    ["fixed_price", true],
+  ])(
+    "shows the deadline for %s listings only when applicable",
+    async (type, ends) => {
+      const bridge = new FakeBridge();
+      const overrides = {
+        allow_pickup: false,
+        bid_count: null,
+        current_bid: null,
+        has_bids: false,
+        listing_type: type,
+        shipping_cost: null,
+      };
+      bridge.nextResult = detailResult(1, overrides);
+      const { root } = renderSearch(
+        searchResult([listing(1, overrides)]),
+        bridge,
+      );
+
+      expect(
+        root.querySelector(".listing-card")?.textContent?.includes("Ends"),
+      ).toBe(ends);
+      root.querySelector<HTMLButtonElement>(".title-button")?.click();
+      await vi.waitFor(() =>
+        expect(root.querySelector(".detail-facts")).not.toBeNull(),
+      );
+      const detailLabels = [...root.querySelectorAll(".detail-facts dt")].map(
+        (label) => label.textContent,
+      );
+      expect(detailLabels.includes("Ends")).toBe(ends);
+    },
+  );
+
   it.each(["resolves", "rejects"] as const)(
     "keeps newer navigation when an older request %s",
     async (settlement) => {
@@ -463,8 +499,20 @@ describe("MarketplaceExplorer", () => {
     ).toHaveLength(2);
   });
 
-  it("sends a bounded comparison context followed by a user message", async () => {
-    const { bridge, root } = renderSearch();
+  it("sends applicable deadlines in a bounded comparison context followed by a user message", async () => {
+    const endTime = 1_900_000_000_000;
+    const { bridge, root } = renderSearch(
+      searchResult([
+        listing(1, { end_time: endTime }),
+        listing(2, {
+          bid_count: null,
+          current_bid: null,
+          end_time: endTime,
+          has_bids: false,
+          listing_type: "in_stock",
+        }),
+      ]),
+    );
     root
       .querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[0]
       ?.click();
@@ -478,10 +526,11 @@ describe("MarketplaceExplorer", () => {
 
     await vi.waitFor(() => expect(bridge.messages).toHaveLength(1));
     expect(bridge.contexts[0]).toMatchObject({
-      listings: [{ id: listingId(1) }, { id: listingId(2) }],
+      listings: [{ end_time: endTime, id: listingId(1) }, { id: listingId(2) }],
       type: "budna_listing_comparison",
       version: "1",
     });
+    expect(bridge.contexts[0]).not.toHaveProperty("listings.1.end_time");
     expect(root.textContent).toContain("sent to the conversation");
   });
 
