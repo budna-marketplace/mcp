@@ -1,5 +1,7 @@
 use super::*;
-use budna_mcp_client::ReactionEmoji;
+use budna_mcp_client::{MAX_PRIVATE_MESSAGE_TEXT_BYTES, ReactionEmoji};
+
+const PRIVATE_MESSAGE_TEXT_DESCRIPTION: &str = "Private message text of up to 10,000 UTF-8 bytes.";
 
 // A submitted null clears a reaction. An omitted field is invalid.
 fn nullable_reaction(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
@@ -34,7 +36,7 @@ pub struct StartConversationParams {
     pub recipient_username: String,
     #[schemars(length(min=41,max=41),regex(pattern=USER_ID_PATTERN))]
     pub recipient_user_id: String,
-    #[schemars(length(min = 1, max = 10000))]
+    #[schemars(length(min = 1, max = MAX_PRIVATE_MESSAGE_TEXT_BYTES), description = PRIVATE_MESSAGE_TEXT_DESCRIPTION)]
     pub text: String,
     #[schemars(length(min=44,max=44),regex(pattern=LISTING_ID_PATTERN))]
     pub listing_id: Option<String>,
@@ -47,7 +49,7 @@ pub struct SendMessageParams {
     pub recipient_username: String,
     #[schemars(length(min=41,max=41),regex(pattern=USER_ID_PATTERN))]
     pub recipient_user_id: String,
-    #[schemars(length(min = 1, max = 10000))]
+    #[schemars(length(min = 1, max = MAX_PRIVATE_MESSAGE_TEXT_BYTES), description = PRIVATE_MESSAGE_TEXT_DESCRIPTION)]
     pub text: String,
     #[schemars(range(min = 1))]
     pub conversation_id: i64,
@@ -60,7 +62,7 @@ pub struct ReplyMessageParams {
     pub recipient_username: String,
     #[schemars(length(min=41,max=41),regex(pattern=USER_ID_PATTERN))]
     pub recipient_user_id: String,
-    #[schemars(length(min = 1, max = 10000))]
+    #[schemars(length(min = 1, max = MAX_PRIVATE_MESSAGE_TEXT_BYTES), description = PRIVATE_MESSAGE_TEXT_DESCRIPTION)]
     pub text: String,
     #[schemars(range(min = 1))]
     pub conversation_id: i64,
@@ -75,7 +77,7 @@ pub struct EditMessageParams {
     pub recipient_username: String,
     #[schemars(length(min=41,max=41),regex(pattern=USER_ID_PATTERN))]
     pub recipient_user_id: String,
-    #[schemars(length(min = 1, max = 10000))]
+    #[schemars(length(min = 1, max = MAX_PRIVATE_MESSAGE_TEXT_BYTES), description = PRIVATE_MESSAGE_TEXT_DESCRIPTION)]
     pub text: String,
     #[schemars(range(min = 1))]
     pub conversation_id: i64,

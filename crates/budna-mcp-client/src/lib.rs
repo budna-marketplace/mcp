@@ -32,6 +32,7 @@ pub use account::DRAFT_AUTHORING_SCOPE;
 pub use account::INVENTORY_WRITE_SCOPE;
 pub use account::LISTING_MANAGEMENT_WRITE_SCOPE;
 pub use account::LIVE_REPORTS_WRITE_SCOPE;
+pub use account::MAX_PRIVATE_MESSAGE_TEXT_BYTES;
 pub use account::PUBLICATION_WRITE_SCOPE;
 pub use account::PublicRoomMessage;
 pub use account::RATINGS_WRITE_SCOPE;
