@@ -58,6 +58,7 @@ pub enum ClientError {
     AccountWrite {
         operation: &'static str,
         rejection_status: Option<u16>,
+        retry_after: Option<std::time::Duration>,
     },
 
     #[error("Budna API returned an invalid JSON response during {operation}")]
@@ -109,11 +110,13 @@ impl ClientError {
         if matches!(error, Self::SellerVerificationRequired { .. }) {
             return error;
         }
+        let rejection_status = error
+            .status()
+            .filter(|code| matches!(code, 400 | 401 | 403 | 404 | 409 | 422 | 429));
         Self::AccountWrite {
             operation: error.operation(),
-            rejection_status: error
-                .status()
-                .filter(|code| matches!(code, 400 | 401 | 403 | 404 | 409 | 422 | 429)),
+            rejection_status,
+            retry_after: rejection_status.and(error.retry_after()),
         }
     }
 
@@ -231,10 +234,10 @@ impl ClientError {
         }
     }
 
-    /// A bounded server-provided delay that callers may use before trying again.
+    /// A server-provided advisory delay, independent of whether retrying is safe.
     pub fn retry_after(&self) -> Option<std::time::Duration> {
         match self {
-            Self::Api { retry_after, .. } => *retry_after,
+            Self::Api { retry_after, .. } | Self::AccountWrite { retry_after, .. } => *retry_after,
             Self::RetryExhausted { last_error, .. } => last_error.retry_after(),
             _ => None,
         }
@@ -340,6 +343,25 @@ mod tests {
         assert!(!api_error(500, Some("INTERNAL_ERROR")).retryable());
         assert!(!api_error(404, Some("LISTING_NOT_FOUND")).retryable());
         assert!(!api_error(404, Some("SERVICE_UNAVAILABLE")).retryable());
+    }
+
+    #[test]
+    fn write_retry_after_is_advisory_and_requires_a_definitive_rejection() {
+        let delay = std::time::Duration::from_secs(30);
+        for (status, rejection_status, retry_after) in
+            [(429, Some(429), Some(delay)), (503, None, None)]
+        {
+            let error = ClientError::account_write(ClientError::Api {
+                operation: "test",
+                status,
+                code: None,
+                retry_after: Some(delay),
+            });
+
+            assert_eq!(error.status(), rejection_status);
+            assert_eq!(error.retry_after(), retry_after);
+            assert!(!error.retryable());
+        }
     }
 
     #[test]

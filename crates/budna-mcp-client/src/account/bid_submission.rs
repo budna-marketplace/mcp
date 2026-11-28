@@ -58,6 +58,7 @@ pub struct BidQuote {
     pub increment: Money,
     pub buyer_protection_fee: Money,
     pub buyer_protection_mandatory: bool,
+    pub high_value_fee: Option<Money>,
     pub unpaid_fee: Money,
     pub payment_due_hours: u32,
     pub payment_grace_hours: u32,
@@ -100,6 +101,13 @@ impl BidQuote {
             ]
             .into_iter()
             .all(|m| money_is_valid(m, "SEK"))
+            && self.high_value_fee.as_ref().is_none_or(|fee| {
+                money_is_valid(fee, "SEK")
+                    && fee
+                        .amount
+                        .split_once('.')
+                        .is_none_or(|(_, fraction)| fraction.len() <= 2)
+            })
             && self.payment_due_hours > 0
             && self.payment_grace_hours == 0
             && self.delivery_at_checkout

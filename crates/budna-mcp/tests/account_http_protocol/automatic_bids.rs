@@ -61,7 +61,7 @@ async fn standing_authority_has_its_own_scope_quote_exact_amount_and_revision_bo
     .json()
     .await?;
     assert_eq!(view.pointer("/result/structuredContent"), Some(&own));
-    let q = json!({"quote_id":key,"listing_id":LISTING_A,"live_session_id":null,"round_ref":format!("round_{}","B".repeat(43)),"bid":money("150"),"current_bid":money("95"),"minimum_bid":money("100"),"increment":money("5"),"buyer_protection_fee":money("5"),"buyer_protection_mandatory":true,"unpaid_fee":money("25"),"payment_due_hours":72,"payment_grace_hours":0,"delivery_at_checkout":true,"ends_at":1900001000000i64,"expires_at":1900000000000i64});
+    let q = json!({"quote_id":key,"listing_id":LISTING_A,"live_session_id":null,"round_ref":format!("round_{}","B".repeat(43)),"bid":money("150"),"current_bid":money("95"),"minimum_bid":money("100"),"increment":money("5"),"buyer_protection_fee":money("5"),"buyer_protection_mandatory":true,"high_value_fee":money("0"),"unpaid_fee":money("25"),"payment_due_hours":72,"payment_grace_hours":0,"delivery_at_checkout":true,"ends_at":1900001000000i64,"expires_at":1900000000000i64});
     Mock::given(method("POST")).and(path(format!("{base}-quote"))).and(matches_header("authorization","Bearer owner-grant"))
         .and(body_json(json!({"maximum":money("150.00")}))).respond_with(ResponseTemplate::new(200).set_body_json(json!({"success":true,"data":{"auction":q,"existing":own,"can_place_bid_immediately":true}}))).expect(1).mount(&api).await;
     let v: Value = post(
@@ -82,6 +82,10 @@ async fn standing_authority_has_its_own_scope_quote_exact_amount_and_revision_bo
         Some(&money("150"))
     );
     assert_eq!(v.pointer("/result/structuredContent/existing"), Some(&own));
+    assert_eq!(
+        v.pointer("/result/structuredContent/high_value_fee_at_maximum"),
+        Some(&money("0"))
+    );
     assert_eq!(
         v.pointer("/result/structuredContent/can_place_bid_immediately"),
         Some(&json!(true))

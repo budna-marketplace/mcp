@@ -35,6 +35,9 @@ pub struct StandingBidQuoteOutput {
     increment: MoneyOutput,
     buyer_protection_fee_at_maximum: MoneyOutput,
     buyer_protection_mandatory: bool,
+    /// High-value fee if the buyer wins at the maximum. Absent when Budna did not provide it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    high_value_fee_at_maximum: Option<MoneyOutput>,
     unpaid_fee_at_maximum: MoneyOutput,
     payment_due_hours: u32,
     payment_grace_hours: u32,
@@ -58,6 +61,7 @@ impl From<StandingBidQuote> for StandingBidQuoteOutput {
             increment: q.increment.into(),
             buyer_protection_fee_at_maximum: q.buyer_protection_fee.into(),
             buyer_protection_mandatory: q.buyer_protection_mandatory,
+            high_value_fee_at_maximum: q.high_value_fee.map(Into::into),
             unpaid_fee_at_maximum: q.unpaid_fee.into(),
             payment_due_hours: q.payment_due_hours,
             payment_grace_hours: q.payment_grace_hours,
