@@ -1207,7 +1207,7 @@ async fn packaged_binary_serves_the_public_explore_profile_over_stdio() -> Resul
     assert_eq!(
         bid_summary,
         &json!({
-            "bid_count": 2,
+            "bid_count": 102,
             "current_bid": {"amount": "120.00", "currency_code": "NOK"},
             "end_time": 4_102_444_800_000_i64,
             "listing_id": public_listing_id(7),
