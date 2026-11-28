@@ -48,7 +48,7 @@ use budna_mcp_client::{STREAM_AUTHORING_READ_SCOPE, STREAM_PLANS_WRITE_SCOPE};
 use budna_mcp_core::{ACCOUNT_MCP_PATH, AccountSettings, HttpServerSettings};
 use http::{
     HeaderValue, StatusCode,
-    header::{AUTHORIZATION, CACHE_CONTROL, COOKIE, WWW_AUTHENTICATE},
+    header::{AUTHORIZATION, CACHE_CONTROL, COOKIE, RETRY_AFTER, WWW_AUTHENTICATE},
 };
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
@@ -206,8 +206,20 @@ async fn authenticate(
             Err(ClientError::Api {
                 status: 401 | 403, ..
             }) => unauthorized(&auth),
-            Err(ClientError::Api { status: 429, .. }) => {
-                StatusCode::TOO_MANY_REQUESTS.into_response()
+            Err(ClientError::Api {
+                status: 429,
+                retry_after,
+                ..
+            }) => {
+                let mut response = StatusCode::TOO_MANY_REQUESTS.into_response();
+                if let Some(delay) = retry_after {
+                    // Round HTTP-date delays up to avoid suggesting an early retry.
+                    let seconds = delay
+                        .as_secs()
+                        .saturating_add(u64::from(delay.subsec_nanos() != 0));
+                    response.headers_mut().insert(RETRY_AFTER, HeaderValue::from(seconds));
+                }
+                response
             }
             Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
         }
