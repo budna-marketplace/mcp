@@ -217,10 +217,10 @@ Public tools work with no account in the local `budna-mcp` binary and at `https:
 | `list_my_notifications` | Notifications permission | List your notifications by type, read state and related listing, order, offer or saved search |
 | `get_my_notification_preferences` | Notifications permission | Read your notification settings: channels, categories and quiet hours |
 | `get_my_order_rating_eligibility` | Account actions · `orders:read` | Preview the counterparty and rating eligibility for one owned order |
-| `prepare_my_bid` | Account actions · `bids:read` | Prepare one nonbinding, short-lived quote in SEK for the current auction round |
+| `prepare_my_bid` | Account actions · `bids:read` | Prepare one short-lived quote in SEK for the current round, including the high-value fee when available |
 | `submit_my_quoted_bid` | Account actions · `bids:write` | Submit the exact quoted bid under the customer’s connected-app approval policy |
 | `get_my_automatic_bid_state` | Account actions · `bids:read` | Read the customer’s own maximum and its current revision for one auction |
-| `prepare_my_automatic_bid_maximum` | Account actions · `bids:read` | Quote a private standing maximum and show the effect of an immediate bid |
+| `prepare_my_automatic_bid_maximum` | Account actions · `bids:read` | Quote a private standing maximum, possible immediate bid and high-value fee at the maximum when available |
 | `get_my_order_closure` | Account actions · `orders:read` | Check a personal order, its payment deadline and its closure or relist status |
 | `prepare_my_order_closure` | Account actions · `orders:read` | Review a permitted cancellation or overdue seller close, fees, refund and stock effects |
 | `submit_my_quoted_order_closure` | Account actions · `orderclosures:write` | Request approval in Budna to close the reviewed order |

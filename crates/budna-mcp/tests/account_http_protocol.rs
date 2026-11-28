@@ -84,7 +84,7 @@ fn watchlist_args(saved: bool) -> Value {
     json!({"watchlist_id":7,"listing_id":LISTING_A,"saved":saved})
 }
 
-fn assert_write_error(response: &Value, operation: &str, code: &str) -> Result<()> {
+fn assert_write_error(response: &Value, operation: &str, code: &str) -> Result<Value> {
     assert_eq!(response.pointer("/result/isError"), Some(&json!(true)));
     assert!(response.pointer("/result/structuredContent").is_none());
     let error: Value = serde_json::from_str(
@@ -96,7 +96,7 @@ fn assert_write_error(response: &Value, operation: &str, code: &str) -> Result<(
     assert_eq!(error["operation"], operation);
     assert_eq!(error["error"]["code"], code);
     assert_eq!(error["error"]["retryable"], false);
-    Ok(())
+    Ok(error)
 }
 
 struct AccountServer {
@@ -307,6 +307,7 @@ async fn account_auth_rejects_ninth_exchange_and_recovers_after_release() -> Res
     .await?;
     assert_eq!(rejected.status(), StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(rejected.headers()[header::CACHE_CONTROL], "no-store");
+    assert!(!rejected.headers().contains_key(header::RETRY_AFTER));
     assert_eq!(api.started.available_permits(), 0);
 
     api.release.add_permits(8);
@@ -315,6 +316,68 @@ async fn account_auth_rejects_ninth_exchange_and_recovers_after_release() -> Res
     api.wait_for_eight_exchanges().await?;
     api.release.add_permits(8);
     assert_request_statuses(recovered, StatusCode::OK).await?;
+    server.child.kill().await?;
+    server.child.wait().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn account_auth_forwards_parsed_retry_after_on_exchange_rate_limits() -> Result<()> {
+    let api = MockServer::start().await;
+    let mut server = start_http_server(&api.uri(), 30, Some("account-read"), None).await?;
+    let endpoint = format!("http://{}/account/mcp", server.address);
+    let client = Client::builder()
+        .timeout(Duration::from_secs(10))
+        .no_proxy()
+        .build()?;
+    let origin = budna_mcp_core::DEFAULT_HTTP_ALLOWED_ORIGINS[0];
+
+    for (upstream, expected) in [
+        ("0030", Some("30")),
+        ("Sun, 06 Nov 1994 08:49:37 GMT", Some("0")),
+        ("invalid-date", None),
+    ] {
+        let _route = Mock::given(method("POST"))
+            .and(path("/api/v1/mcp/oauth/exchange"))
+            .respond_with(
+                ResponseTemplate::new(429)
+                    .insert_header("Retry-After", upstream)
+                    .set_body_string(SENTINEL),
+            )
+            .expect(1)
+            .mount_as_scoped(&api)
+            .await;
+        let response = client
+            .post(&endpoint)
+            .bearer_auth("incoming-a")
+            .header(header::ACCEPT, "application/json, text/event-stream")
+            .header(header::ORIGIN, origin)
+            .json(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}))
+            .send()
+            .await?;
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(
+            response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],
+            origin
+        );
+        assert!(
+            response.headers()[header::ACCESS_CONTROL_EXPOSE_HEADERS]
+                .to_str()?
+                .split(',')
+                .any(|name| name.trim() == header::RETRY_AFTER.as_str())
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get(header::RETRY_AFTER)
+                .map(|value| value.to_str())
+                .transpose()?,
+            expected
+        );
+        assert!(response.text().await?.is_empty());
+    }
+
     server.child.kill().await?;
     server.child.wait().await?;
     Ok(())
@@ -1096,14 +1159,36 @@ async fn pilot_dispatches_private_watchlist_writes_only_with_the_write_grant() -
         assert_eq!(text, receipt);
         assert!(!result.to_string().contains(SENTINEL));
     }
-    for (status, code) in [(404, "API_NOT_FOUND"), (503, "ACTION_OUTCOME_UNKNOWN")] {
+    for (status, code, retry_after, expected_status, expected_delay) in [
+        (404, "API_NOT_FOUND", None, json!(404), Value::Null),
+        (
+            429,
+            "API_RATE_LIMITED",
+            Some("30"),
+            json!(429),
+            json!(30000),
+        ),
+        (
+            503,
+            "ACTION_OUTCOME_UNKNOWN",
+            Some("30"),
+            Value::Null,
+            Value::Null,
+        ),
+    ] {
+        let mut response = ResponseTemplate::new(status).set_body_string(SENTINEL);
+        if let Some(delay) = retry_after {
+            response = response.insert_header("Retry-After", delay);
+        }
         let _route = write_route(true)
-            .respond_with(ResponseTemplate::new(status).set_body_string(SENTINEL))
+            .respond_with(response)
             .expect(1)
             .mount_as_scoped(&api)
             .await;
         let result = request(call(WATCHLIST_WRITE, watchlist_args(true))).await?;
-        assert_write_error(&result, WATCHLIST_WRITE, code)?;
+        let payload = assert_write_error(&result, WATCHLIST_WRITE, code)?;
+        assert_eq!(payload["error"]["http_status"], expected_status);
+        assert_eq!(payload["error"]["retry_after_ms"], expected_delay);
         assert!(!result.to_string().contains(SENTINEL));
     }
     let requests = api.received_requests().await.context("recorded requests")?;
@@ -1116,7 +1201,7 @@ async fn pilot_dispatches_private_watchlist_writes_only_with_the_write_grant() -
             .to_str()?;
         assert!(keys.insert(key));
     }
-    assert_eq!(keys.len(), 6);
+    assert_eq!(keys.len(), 7);
     server.child.kill().await?;
     server.child.wait().await?;
     server.stderr.read_to_string(&mut server.logs).await?;

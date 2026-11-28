@@ -26,25 +26,21 @@ async fn watchlist_write_grant_is_limited_to_the_enabled_profile() -> Result<(),
     let api = MockServer::start().await;
     let read = client(&api);
     let pilot = read.clone().with_private_watchlist_writes(true);
-    for (i, scope, allowed) in [
-        (0, WATCHLIST_WRITE_SCOPE.to_owned(), true),
-        (
-            1,
-            format!("{} {WATCHLIST_WRITE_SCOPE}", ACCOUNT_SCOPES.join(" ")),
-            true,
-        ),
-        (
-            2,
-            format!("{WATCHLIST_WRITE_SCOPE} {WATCHLIST_WRITE_SCOPE}"),
-            false,
-        ),
-        (3, format!("{WATCHLIST_WRITE_SCOPE} offers:write"), false),
-    ] {
-        let token = format!("incoming-{i}");
-        exchange(&api, &token, "delegated", USER_A, &scope).await;
-        assert!(read.exchange(&token).await.is_err());
-        assert_eq!(pilot.exchange(&token).await.is_ok(), allowed);
-    }
+    exchange(
+        &api,
+        "write-only",
+        "delegated",
+        USER_A,
+        WATCHLIST_WRITE_SCOPE,
+    )
+    .await;
+    let access = read.exchange("write-only").await?;
+    assert!(!access.allows(WATCHLIST_WRITE_SCOPE));
+    assert!(matches!(
+        read.action_status(&access, ACTION).await,
+        Err(ClientError::Api { status: 403, .. })
+    ));
+
     exchange(&api, "read-only", "delegated", USER_A, WATCHLIST_READ_SCOPE).await;
     let access = pilot.exchange("read-only").await?;
     let denied = pilot
@@ -52,7 +48,7 @@ async fn watchlist_write_grant_is_limited_to_the_enabled_profile() -> Result<(),
         .await;
     assert!(matches!(denied, Err(ClientError::Api { status: 403, .. })));
 
-    let access = pilot.exchange("incoming-0").await?;
+    let access = pilot.exchange("write-only").await?;
     let disabled = read
         .set_my_watchlist_membership(&access, 7, LISTING, true, KEY)
         .await;

@@ -48,7 +48,7 @@ use budna_mcp_client::{STREAM_AUTHORING_READ_SCOPE, STREAM_PLANS_WRITE_SCOPE};
 use budna_mcp_core::{ACCOUNT_MCP_PATH, AccountSettings, HttpServerSettings};
 use http::{
     HeaderValue, StatusCode,
-    header::{AUTHORIZATION, CACHE_CONTROL, COOKIE, WWW_AUTHENTICATE},
+    header::{AUTHORIZATION, CACHE_CONTROL, COOKIE, RETRY_AFTER, WWW_AUTHENTICATE},
 };
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
@@ -206,8 +206,20 @@ async fn authenticate(
             Err(ClientError::Api {
                 status: 401 | 403, ..
             }) => unauthorized(&auth),
-            Err(ClientError::Api { status: 429, .. }) => {
-                StatusCode::TOO_MANY_REQUESTS.into_response()
+            Err(ClientError::Api {
+                status: 429,
+                retry_after,
+                ..
+            }) => {
+                let mut response = StatusCode::TOO_MANY_REQUESTS.into_response();
+                if let Some(delay) = retry_after {
+                    // Round HTTP-date delays up to avoid suggesting an early retry.
+                    let seconds = delay
+                        .as_secs()
+                        .saturating_add(u64::from(delay.subsec_nanos() != 0));
+                    response.headers_mut().insert(RETRY_AFTER, HeaderValue::from(seconds));
+                }
+                response
             }
             Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
         }
@@ -521,29 +533,86 @@ mod tests {
             assert_eq!(response.headers()[WWW_AUTHENTICATE], challenge);
             assert_eq!(response.headers()[CACHE_CONTROL], "no-store");
         }
-        Mock::given(method("POST"))
-            .and(path("/api/v1/mcp/oauth/exchange"))
-            .and(header("authorization", format!("Bearer {service_secret}")))
-            .and(body_json(
-                json!({"subject_token":"account-only","resource":resource}),
-            ))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "access_token":"synthetic-api-token","token_type":"Bearer","expires_in":60,
-                "scope":ACCOUNT_READ_SCOPE,"subject":"user_00000000-0000-4000-8000-000000000001",
-                "grant_id":"synthetic-grant","client_id":"synthetic-client","resource":resource
-            })))
-            .expect(2)
+        let subject = "user_00000000-0000-4000-8000-000000000001";
+        for (token, scope, count) in [
+            (
+                "mixed",
+                format!("{ACCOUNT_READ_SCOPE} {WATCHLIST_WRITE_SCOPE}"),
+                3,
+            ),
+            ("write-only", WATCHLIST_WRITE_SCOPE.to_owned(), 2),
+        ] {
+            Mock::given(method("POST"))
+                .and(path("/api/v1/mcp/oauth/exchange"))
+                .and(header("authorization", format!("Bearer {service_secret}")))
+                .and(body_json(
+                    json!({"subject_token":token,"resource":resource}),
+                ))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "access_token":"synthetic-api-token","token_type":"Bearer","expires_in":60,
+                    "scope":scope,"subject":subject,
+                    "grant_id":"synthetic-grant","client_id":"synthetic-client","resource":resource
+                })))
+                .expect(count)
+                .mount(&api)
+                .await;
+        }
+
+        Mock::given(method("GET"))
+            .and(path("/api/v1/mcp/account"))
+            .and(header("authorization", "Bearer synthetic-api-token"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({"success":true,"data":{
+                    "id":subject,"account_type":"personal","display_name":null
+                }})),
+            )
+            .expect(1)
             .mount(&api)
             .await;
-        for (tool, scope) in [
-            ("list_my_watchlists", WATCHLIST_READ_SCOPE),
-            ("list_my_orders", ORDERS_READ_SCOPE),
+        let response = request(
+            &router,
+            ACCOUNT_MCP_PATH,
+            Some(json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_my_account","arguments":{}}})),
+            Some("mixed"),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let result: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4096).await?)?;
+        assert_eq!(
+            result.pointer("/result/structuredContent/id"),
+            Some(&json!(subject))
+        );
+
+        let response = request(
+            &router,
+            ACCOUNT_MCP_PATH,
+            Some(json!({"jsonrpc":"2.0","id":5,"method":"tools/list"})),
+            Some("write-only"),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let result: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await?)?;
+        let tools = result
+            .pointer("/result/tools")
+            .and_then(Value::as_array)
+            .ok_or("expected tools for authenticated connection")?;
+        assert!(!tools.is_empty());
+        assert!(tools.iter().all(|tool| !matches!(
+            tool.get("name").and_then(Value::as_str),
+            Some(ACTION_STATUS_TOOL | WATCHLIST_MEMBERSHIP_TOOL)
+        )));
+
+        for (token, tool, scope) in [
+            ("mixed", "list_my_watchlists", WATCHLIST_READ_SCOPE),
+            ("mixed", "list_my_orders", ORDERS_READ_SCOPE),
+            ("write-only", "get_my_account", ACCOUNT_READ_SCOPE),
         ] {
             let response = request(
                 &router,
                 ACCOUNT_MCP_PATH,
-                Some(json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":tool,"arguments":{}}})),
-                Some("account-only"),
+                Some(json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":tool,"arguments":{}}})),
+                Some(token),
             )
             .await;
             assert_eq!(response.status(), StatusCode::FORBIDDEN);
