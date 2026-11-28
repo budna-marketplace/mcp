@@ -421,7 +421,10 @@ each request independently. Invalid credentials receive HTTP 401 with OAuth
 discovery information. When an authenticated caller lacks the permission for a
 tool, HTTP 403 names the specific scope it needs. For example, calling
 `list_my_watchlists` requests `watchlist:read`. Discovery still lists all
-supported scopes.
+scopes supported by the current deployment. When a deployment narrows its
+profile, existing connections retain access to tools covered by their granted
+permissions that the deployment still supports. A valid connection with no
+remaining permissions can initialize and discover tools.
 
 The resource exchanges an inbound token at the configured authorization
 service using the dedicated service credential. The request is JSON
