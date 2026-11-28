@@ -103,7 +103,7 @@ use std::{
 
 use reqwest::{
     Client, RequestBuilder, Url,
-    header::{ACCEPT, AUTHORIZATION, HeaderValue},
+    header::{ACCEPT, AUTHORIZATION, HeaderValue, RETRY_AFTER},
 };
 use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 use zeroize::Zeroizing;
@@ -1349,6 +1349,7 @@ impl AccountApiClient {
                 .await
                 .map_err(|source| crate::request_error(operation, source))?;
             let status = response.status();
+            let retry_after = crate::parse_retry_after(response.headers().get(RETRY_AFTER));
             let draft_refused = matches!(
                 operation,
                 "create_my_listing_draft" | "create_my_similar_draft" | "publish_my_quoted_draft"
@@ -1358,7 +1359,7 @@ impl AccountApiClient {
                     operation,
                     status: status.as_u16(),
                     code: None,
-                    retry_after: None,
+                    retry_after,
                 });
             }
             if response
@@ -1399,7 +1400,7 @@ impl AccountApiClient {
                             operation,
                             status: 403,
                             code: None,
-                            retry_after: None,
+                            retry_after,
                         }
                     },
                 );
@@ -1655,6 +1656,30 @@ mod tests {
             client.account(&access).await,
             Err(ClientError::InvalidResponse { .. })
         ));
+    }
+
+    #[tokio::test]
+    async fn account_read_preserves_rate_limit_advice() -> Result<(), ClientError> {
+        let api = MockServer::start().await;
+        exchange(&api, "incoming", "downstream", USER_A, ACCOUNT_READ_SCOPE).await;
+        Mock::given(method("GET"))
+            .and(path("/api/v1/mcp/account"))
+            .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "30"))
+            .expect(1)
+            .mount(&api)
+            .await;
+
+        let client = client(&api);
+        let access = client.exchange("incoming").await?;
+        let error = client
+            .account(&access)
+            .await
+            .err()
+            .unwrap_or_else(|| panic!("rate limit reported as success"));
+        assert_eq!(error.status(), Some(429));
+        assert_eq!(error.retry_after(), Some(Duration::from_secs(30)));
+        assert!(error.retryable());
+        Ok(())
     }
 
     #[tokio::test]

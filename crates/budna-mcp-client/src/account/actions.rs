@@ -98,6 +98,7 @@ impl AccountApiClient {
             .ok_or(ClientError::AccountWrite {
                 operation,
                 rejection_status: None,
+                retry_after: None,
             })
     }
 
@@ -201,6 +202,7 @@ impl AccountApiClient {
             .ok_or(ClientError::AccountWrite {
                 operation,
                 rejection_status: None,
+                retry_after: None,
             })
     }
 }

@@ -9,7 +9,7 @@ use axum::{
 use budna_mcp_core::HttpServerSettings;
 use http::{
     HeaderMap, HeaderName, HeaderValue, Method,
-    header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HOST, ORIGIN, WWW_AUTHENTICATE},
+    header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HOST, ORIGIN, RETRY_AFTER, WWW_AUTHENTICATE},
     uri::Authority,
 };
 use rmcp::transport::streamable_http_server::{
@@ -105,7 +105,7 @@ fn cors_layer(
     let mut exposed_headers = vec![MCP_SESSION_ID, MCP_PROTOCOL_VERSION];
     if account {
         allowed_headers.push(AUTHORIZATION);
-        exposed_headers.push(WWW_AUTHENTICATE);
+        exposed_headers.extend([RETRY_AFTER, WWW_AUTHENTICATE]);
     }
     Ok(CorsLayer::new()
         .allow_origin(AllowOrigin::list(allowed_origins))
