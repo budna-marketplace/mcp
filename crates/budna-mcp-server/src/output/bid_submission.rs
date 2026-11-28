@@ -15,6 +15,9 @@ pub struct BidQuoteOutput {
     increment: MoneyOutput,
     buyer_protection_fee: MoneyOutput,
     buyer_protection_mandatory: bool,
+    /// High-value fee if the buyer wins at this bid amount. Absent when Budna did not provide it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    high_value_fee: Option<MoneyOutput>,
     unpaid_fee: MoneyOutput,
     payment_due_hours: u32,
     payment_grace_hours: u32,
@@ -36,6 +39,7 @@ impl From<BidQuote> for BidQuoteOutput {
             increment: q.increment.into(),
             buyer_protection_fee: q.buyer_protection_fee.into(),
             buyer_protection_mandatory: q.buyer_protection_mandatory,
+            high_value_fee: q.high_value_fee.map(Into::into),
             unpaid_fee: q.unpaid_fee.into(),
             payment_due_hours: q.payment_due_hours,
             payment_grace_hours: q.payment_grace_hours,
